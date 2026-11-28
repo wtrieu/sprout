@@ -232,6 +232,11 @@ export default function AtlasPage() {
     load();
   };
 
+  const retry = async (m: MapRow) => {
+    await fetch(`/api/atlas/maps/${m.id}/retry`, { method: "POST" });
+    load();
+  };
+
   const hasPhilosophy = maps.some((m) => m.title.toLowerCase() === "philosophy");
 
   return (
@@ -416,12 +421,20 @@ export default function AtlasPage() {
             {m.status === "failed" && (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-red-400/80">{m.error}</p>
-                <button
-                  onClick={() => remove(m)}
-                  className="rounded-md border border-neutral-700 px-3 py-1.5 text-xs text-neutral-400 hover:border-red-900 hover:text-red-400"
-                >
-                  Remove
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => retry(m)}
+                    className="rounded-md border border-neutral-700 px-3 py-1.5 text-xs text-neutral-300 hover:border-amber-500/50"
+                  >
+                    Retry
+                  </button>
+                  <button
+                    onClick={() => remove(m)}
+                    className="rounded-md border border-neutral-700 px-3 py-1.5 text-xs text-neutral-400 hover:border-red-900 hover:text-red-400"
+                  >
+                    Remove
+                  </button>
+                </div>
               </div>
             )}
           </div>

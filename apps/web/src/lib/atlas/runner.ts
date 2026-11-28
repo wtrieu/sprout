@@ -145,6 +145,27 @@ export const enqueueMapDraft = (
 };
 
 /**
+ * Re-draft a failed map in place: the row goes back to `queued` (at the back
+ * of the line, createdAt = now) and through the same claim as a new map, so
+ * it starts at once when nothing is drafting. Only a `failed` map can be
+ * retried; returns the row after the claim, or null when the map is missing
+ * or not failed.
+ */
+export const retryMapDraft = (db: DB, mapId: number, deps: MapQueueDeps & { now?: Date } = {}) => {
+  const now = deps.now ?? new Date();
+  reapStaleMaps(db, now, deps);
+  const flipped = db
+    .update(atlasMaps)
+    .set({ status: "queued", error: null, createdAt: now })
+    .where(and(eq(atlasMaps.id, mapId), eq(atlasMaps.status, "failed")))
+    .returning({ id: atlasMaps.id })
+    .all();
+  if (flipped.length === 0) return null;
+  promoteNextQueuedMap(db, { ...deps, now });
+  return db.select().from(atlasMaps).where(eq(atlasMaps.id, mapId)).get()!;
+};
+
+/**
  * Flip maps that have been `drafting` past the deadline to `failed`, then
  * (always) try to promote the next queued map so the queue cannot deadlock
  * behind a crashed draft. `queued` rows are never reaped: they are not
