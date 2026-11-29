@@ -11,9 +11,37 @@ import { db } from "../apps/web/src/db/client";
 import { crawlAllSources } from "../apps/web/src/lib/crawl";
 import { extractJournalFromChat } from "../apps/web/src/lib/skills/journal";
 import { proposeInterestSuggestions } from "../apps/web/src/lib/stories/interests";
+import { CLAUDE_LOGIN_EXPIRED_MESSAGE, claudeLoggedIn } from "../apps/web/src/lib/stories/claudeCli";
+import { mdToHtml, sendEmail } from "../apps/web/src/lib/email";
+
+/**
+ * Atlas drafts, story candidates, and taste distillation all run on the
+ * `claude` CLI login, which lapses every few months. Catch it here, before a
+ * draft fails, and email until it is fixed.
+ */
+const checkClaudeLogin = async () => {
+  const loggedIn = claudeLoggedIn();
+  if (loggedIn !== false) {
+    console.log(`claude login: ${loggedIn === null ? "could not check" : "ok"}`);
+    return;
+  }
+  console.error(`claude login: EXPIRED — ${CLAUDE_LOGIN_EXPIRED_MESSAGE}`);
+  try {
+    await sendEmail({
+      subject: "Sprout: Claude login expired",
+      html: mdToHtml(
+        `${CLAUDE_LOGIN_EXPIRED_MESSAGE}\n\nUntil then, Atlas drafts and story candidates will fail. ` +
+          "Failed Atlas maps can be retried from the Atlas page afterwards.",
+      ),
+    });
+  } catch (err) {
+    console.error(`login alert email failed: ${err instanceof Error ? err.message : err}`);
+  }
+};
 
 const main = async () => {
   console.log(`nightly pipeline starting ${new Date().toISOString()}`);
+  await checkClaudeLogin();
   const summaries = await crawlAllSources(db);
   for (const s of summaries) {
     console.log(

@@ -7,7 +7,7 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import * as schema from "../../db/schema";
 import type { DB } from "../../db/client";
-import { MAP_STALE_MS, enqueueMapDraft, promoteNextQueuedMap, reapStaleMaps } from "./runner";
+import { MAP_STALE_MS, enqueueMapDraft, promoteNextQueuedMap, reapStaleMaps, retryMapDraft } from "./runner";
 
 const migrationsFolder = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -192,6 +192,40 @@ describe("reapStaleMaps", () => {
     expect(reapStaleMaps(db, minutes(12), rec)).toBe(0);
     expect(statusOf(db, busy.id)).toBe("drafting");
     expect(statusOf(db, q.id)).toBe("queued");
+    expect(rec.spawned).toEqual([]);
+  });
+});
+
+describe("retryMapDraft", () => {
+  it("re-drafts a failed map at once when nothing is drafting, clearing the error", () => {
+    const db = makeDb();
+    const failed = addMap(db, "Failed", "failed", minutes(1));
+    db.update(schema.atlasMaps).set({ error: "boom" }).where(eq(schema.atlasMaps.id, failed.id)).run();
+    const rec = recorder();
+
+    const row = retryMapDraft(db, failed.id, { ...rec, now: minutes(30) });
+    expect(row).toMatchObject({ status: "drafting", error: null });
+    expect(rec.spawned).toEqual([failed.id]);
+  });
+
+  it("queues behind a running draft", () => {
+    const db = makeDb();
+    addMap(db, "Running", "drafting", minutes(29));
+    const failed = addMap(db, "Failed", "failed", minutes(1));
+    const rec = recorder();
+
+    expect(retryMapDraft(db, failed.id, { ...rec, now: minutes(30) })?.status).toBe("queued");
+    expect(rec.spawned).toEqual([]);
+  });
+
+  it("refuses maps that are not failed, and missing maps", () => {
+    const db = makeDb();
+    const ready = addMap(db, "Ready", "ready", minutes(1));
+    const rec = recorder();
+
+    expect(retryMapDraft(db, ready.id, { ...rec, now: minutes(30) })).toBeNull();
+    expect(retryMapDraft(db, 999, { ...rec, now: minutes(30) })).toBeNull();
+    expect(statusOf(db, ready.id)).toBe("ready");
     expect(rec.spawned).toEqual([]);
   });
 });

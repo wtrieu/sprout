@@ -186,6 +186,13 @@ export default function AtlasMapPage() {
     load();
   };
 
+  const retryDraft = async () => {
+    setBusy(true);
+    await fetch(`/api/atlas/maps/${mapId}/retry`, { method: "POST" });
+    setBusy(false);
+    load();
+  };
+
   const setSkipped = async (n: NodeRow, skipped: boolean) => {
     setBusy(true);
     await fetch(`/api/atlas/nodes/${n.id}/skip`, {
@@ -350,9 +357,13 @@ export default function AtlasMapPage() {
         <div className="rounded-xl border border-red-900/60 bg-neutral-900 p-5 text-sm">
           <p className="text-red-400">The draft failed.</p>
           <p className="mt-1 text-xs text-neutral-500">{map.error}</p>
-          <p className="mt-2 text-xs text-neutral-500">
-            Remove it from the <Link href="/atlas" className="text-amber-400 hover:underline">atlas</Link> and draft it again.
-          </p>
+          <button
+            onClick={retryDraft}
+            disabled={busy}
+            className="mt-3 rounded-md border border-neutral-700 px-3 py-1.5 text-xs text-neutral-300 hover:border-amber-500/50 disabled:opacity-50"
+          >
+            Retry the draft
+          </button>
         </div>
       )}
 

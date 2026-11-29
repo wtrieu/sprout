@@ -3,6 +3,7 @@ import type { DB } from "../db/client";
 import { children, digests } from "../db/schema";
 import { ageInMonths, formatAge } from "./age";
 import { callClaudeText } from "./claude";
+import { claudeLoggedIn } from "./stories/claudeCli";
 import { deliverablePickView, weekStartOf as atlasWeekStart } from "./atlas/frontier";
 import { sendEmail, mdToHtml } from "./email";
 import { getSetting } from "./settings";
@@ -157,7 +158,10 @@ ${topTags.length ? `Topics: ${topTags.join(", ")}` : ""}`;
     ((pendingSuggestions?.n ?? 0) > 0
       ? `\n*${pendingSuggestions!.n} discovered source(s) await approval on the [Sources page](${BASE_URL}/sources).*`
       : "") +
-    ((failedJobs?.n ?? 0) > 0 ? `\n*⚠️ ${failedJobs!.n} background job(s) failed this week — check the Jobs page.*` : "");
+    ((failedJobs?.n ?? 0) > 0 ? `\n*⚠️ ${failedJobs!.n} background job(s) failed this week — check the Jobs page.*` : "") +
+    (claudeLoggedIn() === false
+      ? "\n*⚠️ The Claude login on the server has expired: run `claude login` on the Mac mini. Atlas drafts and story candidates fail until then.*"
+      : "");
 
   const { sent, id } = await sendEmail({
     subject: `Sprout weekly — ${child.name} at ${formatAge(months)}`,
