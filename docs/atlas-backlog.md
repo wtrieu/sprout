@@ -9,6 +9,14 @@ below is optional follow-up work, ordered by priority. Spec of record stays
 
 (none open — the PR3-review items shipped in the hardening PR; see Done.)
 
+## Planned — Atlas for agents (MCP)
+
+Owner-approved design, not built: `docs/atlas-agents.md`. A remote MCP
+connector (claude.ai and phone, behind Cloudflare Access Managed OAuth) with
+the agent as game master. PR-M1 is read-only (briefing with rumors and a
+found object of the day, map, read, find, journal, kid corner), starting
+with a ½-day auth spike. Later PRs (M2–M5) follow the doc's five pillars.
+
 ## P3 — game polish
 
 7. **Real sprite parts** — the `atlas-sprites` repo session produces the
