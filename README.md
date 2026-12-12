@@ -59,6 +59,15 @@ a minute and a map a few. Design notes, status, and the remaining-work spec (wee
 "Save for <child>" with a kid version, capture) live in `docs/atlas.md` —
 start there when picking Atlas back up.
 
+**Atlas for agents.** `/api/mcp` is a read-only MCP connector (Streamable
+HTTP, stateless) so a claude.ai or phone agent can play game master over
+your atlas: a "where was I?" briefing in your persona's voice, rumors from
+the fog, a found object of the day, pages rendered for reading aloud, your
+journal, and the kid corner. Each household member connects their own
+account through Cloudflare Access and gets their own character. Setup (the
+Access OAuth and WAF steps) and the five-pillar direction Atlas follows
+from here: `docs/atlas-agents.md`.
+
 ## Stack
 
 Next.js 15 (App Router) · TypeScript · SQLite + Drizzle · Tailwind v4 · Ollama

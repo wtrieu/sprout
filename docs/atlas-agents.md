@@ -1,7 +1,10 @@
-# Atlas for agents — design (planned, not built)
+# Atlas for agents — design and direction
 
-Status: owner-approved plan, 2026-12-11. Nothing here is built yet; the
-first PR is PR-M1 (section 4). Spec of record for Atlas stays `docs/atlas.md`.
+Status: owner-approved 2026-12-11. **The five pillars (section 2) are the
+direction for all Atlas work from 2026-12-12 on**, not only the agent
+surface; `docs/atlas.md` points here. PR-M1 (section 4) is built; M2–M5 are
+planned and get their own specs when they are next. Spec of record for what
+is already shipped stays `docs/atlas.md`.
 
 ## Context
 
@@ -242,6 +245,27 @@ and no migration.
 - Only verified readings and images appear.
 - No tool calls an LLM or spawns a job. v1 writes nothing.
 - The child's name comes from the DB.
+
+### As built (PR-M1)
+
+- `apps/web/src/lib/atlas/agent/`: `tools.ts` (the six tools as plain
+  functions over an `AgentCtx {db, player, now, baseUrl}`), `render.ts`,
+  `resolve.ts`, `voice.ts`, `server.ts` (`createAtlasMcpServer`,
+  `handleMcpRequest`, `SERVER_INSTRUCTIONS`), each with a `.test.ts`.
+- `apps/web/src/app/api/mcp/route.ts`: POST only (GET/DELETE answer 405);
+  the existing middleware still admits only Access-authenticated requests.
+- Transport: `@modelcontextprotocol/sdk` 1.32's
+  `WebStandardStreamableHTTPServerTransport`, stateless
+  (`sessionIdGenerator: undefined`) with JSON responses, called directly from
+  the route. No `mcp-handler`, no zod bump.
+- Deviations from the table above: `atlas_journal` takes `days` (default 7,
+  max 90) instead of `since`; "where you left off" and the doors are
+  re-based on the requesting player's own events (the node columns are the
+  household's shared memory, so the picker reads a per-player copy); rumors
+  and the found object appear only for a player with a character (no
+  character = no fog, as on the web).
+- Every tool is annotated `readOnlyHint`; nothing writes, including the
+  stale-row reapers the web routes run on read.
 
 ## 5. Verification
 

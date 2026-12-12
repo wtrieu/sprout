@@ -70,6 +70,9 @@ Before ideating:
      low-literacy moments)
    - The $500/yr version — what would a premium Sprout do that this one
      doesn't?
+   - Atlas pillars — the parent's own curiosity as a world, not a search
+     box: pick one of the five pillars in `docs/atlas.md` ("Direction") and
+     pitch something that serves it (agents as game master are fair game)
 
 Generate many candidates internally; pitch only the 1-2 you would defend
 hardest. Bold and specific beats safe and generic. Every pitch must leverage

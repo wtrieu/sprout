@@ -9,13 +9,21 @@ below is optional follow-up work, ordered by priority. Spec of record stays
 
 (none open — the PR3-review items shipped in the hardening PR; see Done.)
 
-## Planned — Atlas for agents (MCP)
+## Atlas for agents (MCP) and the five pillars
 
-Owner-approved design, not built: `docs/atlas-agents.md`. A remote MCP
-connector (claude.ai and phone, behind Cloudflare Access Managed OAuth) with
-the agent as game master. PR-M1 is read-only (briefing with rumors and a
-found object of the day, map, read, find, journal, kid corner), starting
-with a ½-day auth spike. Later PRs (M2–M5) follow the doc's five pillars.
+Direction of record: the five pillars (`docs/atlas.md` "Direction",
+write-up in `docs/atlas-agents.md`). PR-M1 is built: a read-only remote MCP
+connector at `/api/mcp` (briefing with rumors and a found object of the
+day, map, read, find, journal, kid corner). Next:
+
+- **Owner, on Cloudflare:** the ½-day auth spike in `docs/atlas-agents.md`
+  section 4 (Managed OAuth on the Access app, the WAF skip rule for
+  Anthropic's egress range, confirm the email header arrives), then connect
+  claude.ai.
+- **M2 — participation:** mark read, quiz in conversation, capture as
+  discoveries, takeaway, eureka (events tagged `via: agent`).
+- **M3 — family loop**, **M4 — cases and inhabitants**, **M5 — cabinet,
+  annual, wormholes**. Each gets a spec when it is next.
 
 ## P3 — game polish
 

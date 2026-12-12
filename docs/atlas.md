@@ -7,6 +7,34 @@ the pediatric corpus is a trickle by design and everything in the app was
 child-facing — and because a bookstore "history of philosophy with one spread
 per school" showed what the app could do better.
 
+## Direction: the five pillars (owner, 2026-12-12)
+
+Atlas is a **world, not a vending machine**: search answers a question and
+leaves nothing behind; Atlas grows where you wander, has things happening in
+it, gives you a companion and play instead of homework, and leaves something
+on your shelf. Every new Atlas feature should serve at least one pillar
+(full write-up, roadmap and guardrails: `docs/atlas-agents.md`):
+
+1. **Detours make territory** — off-map curiosity becomes land on *your*
+   map (discoveries named for the discoverer), wormholes open between
+   fields you've both touched, lenses give alternative paths through the
+   same territory.
+2. **Play instead of study** — the lesson is the reveal: cases built on
+   real, verified artifacts; inhabitants you can talk to and debate;
+   fogged nodes as rumors. The quiz stays the one route to mastery.
+3. **It leaves something behind** — a cabinet of real artifacts, and a
+   field journal that prints as an Atlas Annual.
+4. **A family's curiosity** — the kid's questions steer the parent's map,
+   co-explorer maps, bedtime stories from today's node, jigsaw dinners.
+5. **The world has weather** — seasons and episodes, timed events,
+   a found object of the day, eurekas from life, on-this-day hooks.
+
+Agents (claude.ai, the phone) are the game master and Atlas is the world
+state and rulebook: the MCP connector at `/api/mcp` (PR-M1, read-only) is
+the first surface built for this. The 2026-10-19 decisions below still
+hold — no hard locks, levels never drop, no flashcards, family-friendly,
+real images only, no reveals mid-lesson.
+
 ## Product decisions (owner, 2026-10-19)
 
 | Axis | Decision |
@@ -60,6 +88,10 @@ apps/web/src/lib/atlas/
                 URL seeds get a verified web reading)
   game/         the PR-D engine: achievements (base rules), loot, classes,
                 engine (nightly model pass + rare backfill), items, hooks
+  agent/        Atlas for agents (PR-M1): read-only MCP tools (briefing, map,
+                read, find, journal, kid corner), agent markdown rendering,
+                title resolution, the persona voice sheet, the MCP server
+                (docs/atlas-agents.md)
 scripts/atlas.ts            draft-map | rung | preload | prefetch | disciplines | engine | note | kid
 apps/web/src/app/api/atlas  maps, maps/[id], maps/[id]/preload, nodes/[id], nodes/[id]/rungs/[level],
                             /visit, /skip, nodes/[id]/quiz, me, players, players/me,
