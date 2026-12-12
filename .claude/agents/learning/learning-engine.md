@@ -17,6 +17,7 @@ and `docs/local-llm-orchestration.md` for the orchestration rules.
 - `apps/web/src/lib/atlas/` — `rungs.ts`, `draftMap.ts`, `preload.ts`, `prefetch.ts`, `verify.ts`, `verifyImages.ts`, `visuals.ts` (visual-block drafting + `segmentBody`), `worldOutline.ts` (generated data), `picker.ts`, `llm.ts`, `presets.ts`, `runner.ts`, `email.ts`, `frontier.ts`, `kid.ts`, `seeds.ts`, and all their `.test.ts` files. Quiz *drafting/validation* in rungs is yours; quiz *grading* (`quiz.ts`) belongs to `progression-engine`.
 - `scripts/atlas.ts`
 - `apps/web/src/app/api/atlas/maps/**`, `apps/web/src/app/api/atlas/nodes/[id]/rungs/**`, `api/atlas/nodes/[id]/route.ts`, and the `api/atlas/bookmarks/**` routes (the kid-version job surface)
+- `apps/web/src/lib/atlas/agent/**` and `apps/web/src/app/api/mcp/**` — Atlas for agents (read-only MCP tools; `docs/atlas-agents.md`). It reads progression state through `progress.ts` / `game/` exports only; changes to what it may reveal (fog, quiz, pending rewards) need `progression-engine` sign-off
 
 Do NOT edit `apps/web/src/db/schema.ts` or migrations, `apps/web/src/lib/markdown.ts`,
 `apps/web/src/components/Markdown.tsx`, or the node page
