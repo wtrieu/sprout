@@ -221,20 +221,37 @@ and no migration.
   Cloudflare setup, and the five pillars as the roadmap of record) plus a
   line in the README.
 
-### Auth: Cloudflare Access Managed OAuth (spike first, ½ day)
+### Auth: Cloudflare Access Managed OAuth (set up 2026-12-12)
 
-1. Enable Managed OAuth on the Sprout Access app, or on a path-scoped app
-   for `/api/mcp`, then add a claude.ai custom connector pointing at
-   `https://sprout.<domain>/api/mcp`. Client ID and secret go under
-   Advanced settings if DCR isn't offered.
-2. Confirm the origin receives `cf-access-authenticated-user-email` on
-   bearer requests. If only `cf-access-jwt-assertion` arrives, read the
-   verified JWT's `email` claim in `getAuthenticatedEmail`, with tests.
-3. Known gotcha: "Block AI bots" / Super Bot Fight Mode returns a bare 403
-   to `Claude-User` after OAuth succeeds (anthropics/claude-code#46140).
-   Add a WAF skip rule for `ip.src in {160.79.104.0/21}` on `/api/mcp`.
-4. Each household member connects their own account and gets their own
-   player for free.
+1. **Managed OAuth** is on for the `sprout` Access app (Zero Trust →
+   Access controls → Applications → Edit → Advanced settings; API:
+   `oauth_configuration` on the Access app). Settings: dynamic client
+   registration on, allowed redirect URI
+   `https://claude.ai/api/mcp/auth_callback` (claude.ai's callback; add
+   others a client's error names), access token lifetime 15m, grant session
+   336h (two weeks). Localhost and loopback clients are allowed, which lets
+   a local Claude Code or desktop client connect too. The whole app is in
+   scope; browsers are unaffected, and only non-browser clients get the
+   OAuth 401 instead of a redirect.
+2. **Identity.** Per Cloudflare's docs the origin sees an OAuth request
+   exactly like a browser login (Access resolves the opaque token and
+   forwards a signed assertion), so `cf-access-authenticated-user-email`
+   should arrive and `getAuthenticatedEmail` needs no change. If the
+   briefing says the account has no Atlas character for a household
+   member who has one, only `cf-access-jwt-assertion` arrived: read the
+   verified JWT's `email` claim there, with tests.
+3. **Bot blocking.** A known failure is a bare 403 to `Claude-User` after
+   OAuth succeeds, from "Block AI bots" or Super Bot Fight Mode
+   (anthropics/claude-code#46140). `jetfoundry.io` is on the Free plan with
+   Bot Fight Mode off, AI-bot protection disabled and no custom or managed
+   WAF rules, so nothing needs skipping today. If any of those is turned on
+   later, add a custom rule first in order: `(ip.src in {160.79.104.0/21}
+   and starts_with(http.request.uri.path, "/api/mcp"))` → Skip (Free plan:
+   Bot Fight Mode cannot be skipped, so leave it off).
+4. **Connect:** claude.ai → Settings → Connectors → Add custom connector →
+   `https://sprout.jetfoundry.io/api/mcp`. The route must be deployed first
+   (merge, then deploy with the `build` step). Each household member
+   connects their own account and gets their own player.
 
 ### Invariants (tested)
 
