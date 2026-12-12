@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ImageRow } from "../rungs";
-import { parseVisuals, renderRungForAgent, renderVisualText } from "./render";
+import { cell, parseVisuals, renderRungForAgent, renderVisualText } from "./render";
 
 const image = (over: Partial<ImageRow> = {}): ImageRow => ({
   id: 1,
@@ -93,5 +93,14 @@ describe("renderRungForAgent", () => {
     const bad = JSON.stringify([{ slug: "rivals", kind: "sidebyside", title: "x" }]);
     expect(parseVisuals(bad).size).toBe(0);
     expect(parseVisuals(JSON.stringify({ slug: "x" })).size).toBe(0);
+  });
+});
+
+describe("cell", () => {
+  it("escapes backslashes before pipes, so a trailing backslash can't unescape a pipe", () => {
+    expect(cell("a|b")).toBe("a\\|b");
+    expect(cell("a\\|b")).toBe("a\\\\\\|b");
+    expect(cell("ends\\")).toBe("ends\\\\");
+    expect(cell("two\nlines\r\nhere")).toBe("two lines here");
   });
 });

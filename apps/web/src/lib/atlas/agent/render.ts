@@ -10,7 +10,9 @@
 import { segmentBody, VisualSchema, type Visual } from "../visuals";
 import type { ImageRow } from "../rungs";
 
-const cell = (s: string) => s.replace(/\|/g, "\\|").replace(/\n/g, " ");
+/** Safe inside a markdown table cell: backslashes first, then pipes, no newlines. */
+export const cell = (s: string) =>
+  s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
 
 const footer = (v: Visual): string[] => (v.caption ? [`_${v.caption}_`] : []);
 
