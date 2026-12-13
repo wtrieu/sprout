@@ -20,8 +20,10 @@ day, map, read, find, journal, kid corner). Next:
   section 4 (Managed OAuth on the Access app, the WAF skip rule for
   Anthropic's egress range, confirm the email header arrives), then connect
   claude.ai.
-- **M2 — participation:** mark read, quiz in conversation, capture as
-  discoveries, takeaway, eureka (events tagged `via: agent`).
+- **M2 — participation:** built (spec `docs/atlas.md` "PR-M2"): mark read,
+  quiz in conversation, capture as discoveries, takeaway, eureka (events
+  tagged `via: agent`). Follow-ups: show "charted by" and the player's
+  takeaways/eurekas on the web node page (atlas-core).
 - **M3 — family loop**, **M4 — cases and inhabitants**, **M5 — cabinet,
   annual, wormholes**. Each gets a spec when it is next.
 

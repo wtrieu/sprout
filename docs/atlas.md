@@ -1186,6 +1186,79 @@ left above as history).
   README jobs table. Tests: `llm.test.ts`, `prefetch.test.ts`, extended
   `preload.test.ts`.
 
+### PR-M2 — participation tools for agents (spec 2026-12-12)
+
+Pillars: **A** (discoveries), **C** (takeaways for the Annual), **E**
+(eurekas from life). M1 (`docs/atlas-agents.md` §4) made the MCP connector
+read-only, so a session in conversation only counted once the player tapped
+through to the web. M2 adds five write tools next to the six read tools, so a
+page read, a quiz passed or a detour charted in conversation counts the same
+as on the web. No schema change and no migration.
+
+- **Shared engine (`lib/atlas/actions.ts`, progression-engine).** The visit
+  and quiz routes' write logic moves into `recordVisit(db, input)` and
+  `submitQuiz(db, input)`; the routes and the agent both call them, so the
+  rules live in one place. Both stamp the shared node/rung columns exactly as
+  before, append the events, and call `onEventsLogged`. An optional
+  `via: "agent"` lands in each event's `data`; web events stay untagged
+  (absent `via` = web). The routes keep their web-only side effects (prefetch
+  spawn, weekly-note stamp); the agent path spawns nothing.
+- **New verbs (data, not code):** `takeaway` (`{ text, via }`) and `eureka`
+  (`{ text, via }`, on a node or a branch node). No XP and no base
+  achievement in M2: stamps stay the only XP source, so levels mean the same
+  thing they did. The nightly model pass already sees every verb.
+- **Tools** (all `readOnlyHint: false`, `destructiveHint: false`; each
+  refuses politely and writes nothing without a character):
+
+  | Tool | Writes | Idempotent |
+  |---|---|---|
+  | `atlas_mark_read(node, level="onepager")` | `open_node` if the player never opened the node, then `read_rung` — via `recordVisit`. Only a `ready` rung counts (same rule as the beacon) | Yes: a second call for the same node and level on the same local day writes nothing |
+  | `atlas_quiz(node, answers=[])` | Nothing until `answers` has three entries; then `pass_quiz` / `fail_quiz` via `submitQuiz` | No (each graded attempt is an attempt, as on the web) |
+  | `atlas_chart(question, from?)` | A pending `atlas_seeds` row + `add_seed` `{ seedId, kind, via, chartedBy, fromNodeId }`; the seed's `map_id` is the anchor's map | Yes: the same text already pending returns that seed |
+  | `atlas_takeaway(node, text)` | `takeaway` | Yes: same node, same text |
+  | `atlas_eureka(node, text)` | `eureka` | Yes: same node, same text, same day |
+
+- **Quiz in conversation.** Stateless: the agent holds the player's picks
+  and sends them back. `answers` of length k < 3 returns question k+1 (its
+  text and four choices, "2 of 3") and writes nothing; length 3 grades on
+  the server. The web's rules hold because it is the web's code: all three
+  right to pass, retry freely with no cost and no cooldown, a pass is
+  permanent. The response never carries the answer index, the `why`
+  explanations, the player's own picks or the stored quiz: only `passed`,
+  `score`, the missed question numbers on a miss (the web shows which were
+  wrong too), the tier and the persona's line.
+- **Discoveries (pillar A).** `atlas_chart` stores the question as a seed;
+  **no LLM runs in the request**. The anchor is `from` (a node) or the
+  player's last place. Placement stays `placePendingSeeds`: a seed whose
+  `map_id` is set is placed only into that map, and the placement prompt is
+  told where the player was ("prefer that branch when it fits"). The nightly
+  `engine` job now also places anchored seeds (one call per seed, as in the
+  weekly note), so a detour becomes land overnight instead of next
+  Wednesday; web captures (no anchor) still wait for the weekly note. The
+  placed node is "charted by" the player: derived from its seed's `add_seed`
+  event, shown in `atlas_read`. A question whose title is already a node
+  returns that node instead of a seed.
+- **Reveals stay on the web.** A write's response carries `waitingOnTheWeb`
+  as counts only (chests, a class offer, a level-up), never titles or loot;
+  the quiz's question steps carry nothing at all (no reveals mid-lesson).
+- **Server instructions** gain: log a read only for a page the player
+  actually read in this conversation; ask before charting a discovery, and
+  call `atlas_find` first; quiz one question at a time and never say the
+  answer; offer a takeaway at a natural pause, in the player's own words.
+- **Files:** `lib/atlas/actions.ts` (+test), `events.ts` (verbs), the visit
+  and quiz routes (call `actions.ts`), `seeds.ts` (`captureSeed`, anchored
+  placement), `scripts/atlas.ts` (engine places anchored seeds),
+  `lib/atlas/agent/{tools,server}.ts` (+tests), `docs/atlas-agents.md`.
+- **Tests:** one per invariant — quiz secrecy (no answer index, `why` or
+  picks in any output), no reveal leaks (counts only, nothing during a
+  quiz), idempotency (mark read, chart, takeaway, eureka), no-character
+  refusal (zero rows written), `via: "agent"` on every agent event, and
+  parity (the same read + quiz through `recordVisit`/`submitQuiz` as the
+  web route calls them and through the agent leave identical tiers, branch
+  levels and total level). `server.test.ts`: eleven tools, read tools
+  `readOnlyHint`, write tools `readOnlyHint: false` / `destructiveHint:
+  false`, `idempotentHint` where the table says so.
+
 ### Known gaps and follow-ups (not scheduled)
 
 - Readings rejected for *network* reasons are only retried by "Regenerate";

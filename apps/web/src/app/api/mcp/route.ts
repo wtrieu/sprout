@@ -4,7 +4,7 @@ import { getAuthenticatedEmail } from "@/lib/auth";
 import { handleMcpRequest } from "@/lib/atlas/agent/server";
 import { playerForEmail } from "@/lib/atlas/players";
 
-// Atlas for agents (docs/atlas-agents.md): a stateless, read-only MCP server
+// Atlas for agents (docs/atlas-agents.md): a stateless MCP server
 // over Streamable HTTP. Cloudflare Access authenticates the client and names
 // the person (middleware.ts already 401s anything it didn't admit), so the
 // player is the same character the web app shows them.

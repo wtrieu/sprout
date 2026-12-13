@@ -6,7 +6,7 @@
  *
  * Invariants (PR-M1, tested):
  *  - nothing here writes: no events, no node/rung columns, no reapers, no
- *    LLM calls, no spawned jobs;
+ *    LLM calls, no spawned jobs (the PR-M2 write tools live in write.ts);
  *  - quiz answers never leave the server; unrevealed achievements, loot and
  *    offers surface only as counts;
  *  - only verified readings and images;
@@ -39,6 +39,7 @@ import type { PlayerRow } from "../players";
 import { mapGreetingContext, mapProgressFor, type MapProgress } from "../progress";
 import { parseQuizJson, quizState } from "../quiz";
 import { rungFor, rungsFor, verifiedImagesFor, verifiedReadingsFor } from "../rungs";
+import { seedOrigins } from "../seeds";
 import { imageCredit, renderRungForAgent } from "./render";
 import { normalizeTitle, resolveMap, resolveNode, type NodeRow } from "./resolve";
 import { voiceSheet, type VoiceSheet } from "./voice";
@@ -56,7 +57,7 @@ export const PROVENANCE =
   "Prose is model-drafted for this atlas; every reading and image was machine-verified before it was stored.";
 
 /** How the levels read in a sentence ("read the deep dive of …"). */
-const LEVEL_NAMES: Record<AtlasRungLevel, string> = {
+export const LEVEL_NAMES: Record<AtlasRungLevel, string> = {
   eli10: "like-I'm-10 version",
   onepager: "one-pager",
   deepdive: "deep dive",
@@ -74,11 +75,11 @@ export const dayKey = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth(
 
 const trimBase = (base: string) => base.replace(/\/+$/, "");
 const mapUrl = (ctx: AgentCtx, mapId: number) => `${trimBase(ctx.baseUrl)}/atlas/${mapId}`;
-const nodeUrl = (ctx: AgentCtx, mapId: number, nodeId: number, level?: AtlasRungLevel) =>
+export const nodeUrl = (ctx: AgentCtx, mapId: number, nodeId: number, level?: AtlasRungLevel) =>
   `${mapUrl(ctx, mapId)}/${nodeId}${level && level !== "onepager" ? `?rung=${level}` : ""}`;
 
 /** Verbs that put the player on a node's page (the same ones that mark a tier seen). */
-const PRESENCE_VERBS = new Set(["open_node", "read_rung", "pass_quiz"]);
+export const PRESENCE_VERBS = new Set(["open_node", "read_rung", "pass_quiz"]);
 
 /** First and last time this player was on each node, from their own log. */
 const presence = (events: readonly EventRow[]): Map<number, { first: Date; last: Date }> => {
@@ -457,6 +458,8 @@ export const atlasRead = (ctx: AgentCtx, args: { node: string | number; level?: 
   const levels = Object.fromEntries(
     atlasRungLevels.map((l) => [l, rungs.find((r) => r.level === l)?.status ?? "missing"]),
   );
+  // A discovery (PR-M2) is named for whoever charted it.
+  const chartedBy = node.seedId === null ? null : (seedOrigins(db).get(node.seedId)?.chartedBy ?? null);
   const head = {
     node: {
       id: node.id,
@@ -465,6 +468,7 @@ export const atlasRead = (ctx: AgentCtx, args: { node: string | number; level?: 
       question: node.blurb,
       map: map?.title ?? null,
       branch: parent?.title ?? null,
+      ...(chartedBy ? { chartedBy } : {}),
     },
     level,
     levels,
@@ -518,7 +522,7 @@ export const atlasRead = (ctx: AgentCtx, args: { node: string | number; level?: 
           available: true,
           passed: !!quiz?.passedAt,
           attempts: quiz?.attempts ?? 0,
-          note: "The quiz is taken on the web page; answers never leave the server.",
+          note: "Take it here one question at a time with atlas_quiz, or on the web page; answers never leave the server.",
         }
       : { available: false },
     nextDoors: neighbors,
@@ -567,7 +571,8 @@ export const atlasFind = (ctx: AgentCtx, args: { query: string }) => {
       query: args.query,
       onMap: false,
       matches: [],
-      message: "Not on the atlas yet: uncharted territory. (Charting it as a discovery is coming.)",
+      message:
+        "Not on the atlas yet: uncharted territory. Answer it yourself, then ask the player whether to chart it as a discovery (atlas_chart).",
     };
   }
 
@@ -642,7 +647,13 @@ export const atlasJournal = (ctx: AgentCtx, args: { days?: number }) => {
       case "save_for_child":
         return `saved ${title(e)} for the kid`;
       case "add_seed":
-        return "added a seed to the atlas";
+        return data.via === "agent" && e.nodeId != null
+          ? `charted a discovery off ${title(e)}`
+          : "added a seed to the atlas";
+      case "takeaway":
+        return typeof data.text === "string" ? `took away from ${title(e)}: "${data.text}"` : null;
+      case "eureka":
+        return typeof data.text === "string" ? `eureka on ${title(e)}: "${data.text}"` : null;
       case "skip_branch":
         return `skipped ${title(e)}`;
       case "accept_class":

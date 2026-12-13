@@ -47,7 +47,18 @@ export const KNOWN_VERBS = [
   // PR3: the child bridge and capture.
   "save_for_child",
   "add_seed",
+  // PR-M2: what a player says in conversation, in their own words. A takeaway
+  // ({ text, via }) is raw material for the Annual; a eureka ({ text, via })
+  // is "I saw this in real life", on a node or a branch node. No XP.
+  "takeaway",
+  "eureka",
 ] as const;
+
+/**
+ * Where an event came from. Absent = the web app (every event before PR-M2);
+ * "agent" = an MCP tool call (lib/atlas/agent). Lives in the event's data.
+ */
+export type EventVia = "agent";
 export type KnownVerb = (typeof KNOWN_VERBS)[number];
 
 export type EventRow = typeof atlasEvents.$inferSelect;

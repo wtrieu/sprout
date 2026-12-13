@@ -30,7 +30,7 @@ import { prefetchFromNode } from "../apps/web/src/lib/atlas/prefetch";
 import { runEngine } from "../apps/web/src/lib/atlas/game/engine";
 import { ensureRung, isRungLevel } from "../apps/web/src/lib/atlas/rungs";
 import { spawnPreloadShards } from "../apps/web/src/lib/atlas/runner";
-import { placePendingSeeds } from "../apps/web/src/lib/atlas/seeds";
+import { mapsWithAnchoredSeeds, placePendingSeeds } from "../apps/web/src/lib/atlas/seeds";
 
 const args = process.argv.slice(2);
 const sub = args[0];
@@ -132,6 +132,12 @@ const main = async (): Promise<number> => {
       if (player !== undefined && !Number.isInteger(Number(player))) usage();
       if (windowDays !== undefined && !(Number(windowDays) > 0)) usage();
       console.log(`atlas engine starting ${startedAt}`);
+      // Discoveries charted in conversation (PR-M2) are anchored to a map;
+      // place them overnight rather than waiting for Wednesday's note.
+      // Unanchored web captures keep waiting for the note.
+      if (player === undefined) {
+        for (const mapId of mapsWithAnchoredSeeds(db)) await placeSeeds(mapId);
+      }
       const res = runEngine(db, {
         playerId: player === undefined ? undefined : Number(player),
         windowDays: windowDays === undefined ? undefined : Number(windowDays),
