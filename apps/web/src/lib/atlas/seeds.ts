@@ -9,10 +9,20 @@
  * next run. A link seed also proposes a `web` reading, which goes through the
  * same machine verification as every other reading.
  */
-import { and, asc, eq, max } from "drizzle-orm";
+import { and, asc, eq, isNotNull, max } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "../../db/client";
-import { atlasMaps, atlasNodes, atlasSeeds, type AtlasNodeKind, type AtlasSeedKind } from "../../db/schema";
+import {
+  atlasEvents,
+  atlasMaps,
+  atlasNodes,
+  atlasSeeds,
+  type AtlasNodeKind,
+  type AtlasSeedKind,
+} from "../../db/schema";
+import { eventData, logEvent, type EventVia } from "./events";
+import { onEventsLogged } from "./game/hooks";
+import type { PlayerRow } from "./players";
 import { atlasModels, cliLlm, type AtlasLlm } from "./llm";
 import { storeReadings } from "./rungs";
 import { normalizeTitle, verifyReadings, type FetchLike } from "./verify";
@@ -69,6 +79,88 @@ export const detectSeedKind = (text: string): AtlasSeedKind => {
   return titleish ? "title" : "idea";
 };
 
+// --- capture -------------------------------------------------------------------
+
+export type CaptureInput = {
+  text: string;
+  /** Null = household data with no character: the seed is stored, no event. */
+  player: PlayerRow | null;
+  via?: EventVia;
+  /**
+   * Where the player was when they wondered (PR-M2 discoveries). The seed's
+   * map_id is set to the anchor's map while it's pending, so placement puts
+   * it there, next to the anchor when the branch fits.
+   */
+  anchor?: { nodeId: number; mapId: number } | null;
+  now?: Date;
+};
+
+/**
+ * Store a seed as pending and log `add_seed` for the player. No model call:
+ * placement is the job's (`placePendingSeeds`). An agent capture names the
+ * discoverer (`chartedBy`), which is how a placed node is "charted by" them.
+ */
+export const captureSeed = (db: DB, input: CaptureInput): SeedRow => {
+  const text = input.text.trim();
+  const kind = detectSeedKind(text);
+  const seed = db
+    .insert(atlasSeeds)
+    .values({
+      text,
+      kind,
+      url: kind === "url" ? extractSeedUrl(text) : null,
+      mapId: input.anchor?.mapId ?? null,
+      ...(input.now ? { createdAt: input.now } : {}),
+    })
+    .returning()
+    .get();
+  if (input.player) {
+    logEvent(db, {
+      playerId: input.player.id,
+      verb: "add_seed",
+      mapId: input.anchor?.mapId ?? null,
+      nodeId: input.anchor?.nodeId ?? null,
+      data: {
+        seedId: seed.id,
+        kind,
+        ...(input.via
+          ? { via: input.via, chartedBy: input.player.name, fromNodeId: input.anchor?.nodeId ?? null }
+          : {}),
+      },
+      at: input.now,
+    });
+    onEventsLogged(db, input.player.id);
+  }
+  return seed;
+};
+
+/** Who charted each seed, from its add_seed event: { name, fromNodeId } by seed id. */
+export const seedOrigins = (db: DB): Map<number, { chartedBy: string | null; fromNodeId: number | null }> => {
+  const out = new Map<number, { chartedBy: string | null; fromNodeId: number | null }>();
+  const rows = db.select().from(atlasEvents).where(eq(atlasEvents.verb, "add_seed")).all();
+  for (const e of rows) {
+    const d = eventData(e);
+    if (typeof d.seedId !== "number" || out.has(d.seedId)) continue;
+    out.set(d.seedId, {
+      chartedBy: typeof d.chartedBy === "string" ? d.chartedBy : null,
+      fromNodeId: typeof d.fromNodeId === "number" ? d.fromNodeId : null,
+    });
+  }
+  return out;
+};
+
+/** Maps that have anchored seeds waiting (the nightly engine job places these). */
+export const mapsWithAnchoredSeeds = (db: DB): number[] => [
+  ...new Set(
+    db
+      .select({ mapId: atlasSeeds.mapId })
+      .from(atlasSeeds)
+      .where(and(eq(atlasSeeds.status, "pending"), isNotNull(atlasSeeds.mapId)))
+      .all()
+      .map((r) => r.mapId!),
+  ),
+];
+
 // --- placement -----------------------------------------------------------------
 
 const PlacementSchema = z.object({
@@ -102,6 +194,8 @@ export const buildPlacementPrompt = (input: {
   mapBlurb: string | null;
   outline: string;
   seed: Pick<SeedRow, "text" | "kind" | "url">;
+  /** Where the owner was reading when they wondered this (a discovery's anchor). */
+  anchor?: { title: string; branchId: number; branchTitle: string } | null;
 }): string => `You are placing one item the map's owner added to their personal curiosity atlas.
 
 THE MAP: ${input.mapTitle}${input.mapBlurb ? ` — ${input.mapBlurb}` : ""}
@@ -109,7 +203,7 @@ Its branches, as [id] title — question, with the nodes already under each:
 ${input.outline}
 
 THE ITEM (${input.seed.kind}): ${input.seed.text}
-${input.seed.kind === "url" ? "It is a link; you cannot open it, so judge from the address and any words the owner wrote.\n" : ""}
+${input.anchor ? `They wondered this while reading "${input.anchor.title}" in branch [${input.anchor.branchId}] ${input.anchor.branchTitle}. Prefer that branch when it fits; it is a side passage off where they were.\n` : ""}${input.seed.kind === "url" ? "It is a link; you cannot open it, so judge from the address and any words the owner wrote.\n" : ""}
 Choose exactly one action:
 - "attach": it belongs under one branch above. Set parentId to that branch's id (a number from the list, never a new one), and write title (the node's name, 2-6 words, plain text), blurb (one line: the live question it answers) and kind (one of school, thinker, concept, text).
 - "new_map": it is a different field from this map. Set title to a name for a map that would hold it.
@@ -139,6 +233,14 @@ const proposalTitle = (seed: SeedRow): string | null => {
   return rest.length >= 2 && !BARE_DOMAIN_RE.test(rest) ? rest : null;
 };
 
+/** The anchor node and its branch, when the anchor is on this map. */
+const anchorFor = (nodes: readonly NodeRow[], nodeId: number | null) => {
+  const node = nodeId == null ? undefined : nodes.find((n) => n.id === nodeId);
+  if (!node) return null;
+  const branch = node.parentId === null ? node : nodes.find((n) => n.id === node.parentId);
+  return branch ? { title: node.title, branchId: branch.id, branchTitle: branch.title } : null;
+};
+
 export const placePendingSeeds = async (
   db: DB,
   mapId: number,
@@ -149,13 +251,17 @@ export const placePendingSeeds = async (
   const log = deps.log ?? console.log;
   const result: PlaceResult = { attached: [], newMap: 0, dismissed: 0, pending: 0 };
 
+  // An anchored seed (a discovery charted from a node, PR-M2) belongs to its
+  // anchor's map; any other map's run leaves it for that map.
   const pending = db
     .select()
     .from(atlasSeeds)
     .where(eq(atlasSeeds.status, "pending"))
     .orderBy(asc(atlasSeeds.id))
-    .all();
+    .all()
+    .filter((s) => s.mapId == null || s.mapId === mapId);
   if (pending.length === 0) return result;
+  const origins = seedOrigins(db);
 
   const map = db.select().from(atlasMaps).where(eq(atlasMaps.id, mapId)).get();
   if (!map) {
@@ -177,6 +283,7 @@ export const placePendingSeeds = async (
           mapBlurb: map.blurb,
           outline: outlineFor(nodes),
           seed,
+          anchor: anchorFor(nodes, origins.get(seed.id)?.fromNodeId ?? null),
         }),
         PlacementSchema,
         { model, label: `place seed #${seed.id}` },

@@ -2,6 +2,8 @@
  * The MCP shell around tools.ts: one stateless server per request, built for
  * the request's player (Cloudflare Access names them; lib/auth.ts). The
  * route (app/api/mcp) only resolves the player and calls handleMcpRequest.
+ * Six read tools (tools.ts, PR-M1) and five participation tools (write.ts,
+ * PR-M2).
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -16,19 +18,33 @@ import {
   atlasRead,
   type AgentCtx,
 } from "./tools";
+import { atlasChart, atlasEureka, atlasMarkRead, atlasQuiz, atlasTakeaway } from "./write";
 
 export const SERVER_INSTRUCTIONS = `Sprout Atlas is a personal, persistent atlas of the fields this household is curious about. You are its game master: Atlas holds the world (maps, the player's progress and fog, verified sources, real artifacts, the persona's voice); you narrate it.
 
-Start with atlas_briefing: it returns the persona's voice sheet and today's greeting. Speak in that voice, keep it playful rather than like studying, and follow the player's detours. Unexplored nodes are rumors: share the question, never the title. Offer the link after narrating, because progress counts when the player opens the page on the web. Chests and class offers open on the web map; tease them, never describe them as opened. If something isn't on the atlas, answer it yourself and say it's uncharted territory.`;
+Start with atlas_briefing: it returns the persona's voice sheet and today's greeting. Speak in that voice, keep it playful rather than like studying, and follow the player's detours. Unexplored nodes are rumors: share the question, never the title. Offer the link after narrating, because progress counts when the player opens the page on the web. Chests and class offers open on the web map; tease them, never describe them as opened. If something isn't on the atlas, answer it yourself and say it's uncharted territory.
+
+Progress made here counts the same as on the web, so log it as it happens, and only what really happened:
+- atlas_mark_read: after the player has actually read a page in this conversation (you showed them the atlas_read text and they went through it). Never log a page they didn't read, a page you only summarized in a line, or a level they didn't see.
+- atlas_quiz: when they want to test themselves. Ask one question at a time, exactly as returned, and keep their picks; never hint at or reveal the right answer, before or after. Hold any teasers until the quiz is over.
+- atlas_chart: when they wander off-map (atlas_find says onMap: false), first answer it, then ask whether to chart it as a discovery named for them. Chart only after they say yes.
+- atlas_takeaway: at a natural pause, ask what they'd keep from it, and save their own words, not your summary.
+- atlas_eureka: when they mention meeting the idea in real life (a play, a museum, a conversation).
+A write may report something waiting on the web map: tease it at a natural pause, as counts only, never mid-lesson and never as opened.`;
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
+/** PR-M2 writes: append-only events, never destructive. */
+const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
+const WRITE_IDEMPOTENT = { ...WRITE, idempotentHint: true } as const;
+
+const nodeRef = z.union([z.string().trim().min(1).max(200), z.number().int()]);
 
 const asText = (value: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }],
 });
 
-/** Every tool, by name: the six PR-M1 tools. */
-export const ATLAS_TOOL_NAMES = [
+/** The six PR-M1 read tools. */
+export const ATLAS_READ_TOOLS = [
   "atlas_briefing",
   "atlas_map",
   "atlas_read",
@@ -36,6 +52,18 @@ export const ATLAS_TOOL_NAMES = [
   "atlas_journal",
   "atlas_kid_corner",
 ] as const;
+
+/** The PR-M2 participation tools, with whether a repeat call is a no-op. */
+export const ATLAS_WRITE_TOOLS = {
+  atlas_mark_read: { idempotent: true },
+  atlas_quiz: { idempotent: false },
+  atlas_chart: { idempotent: true },
+  atlas_takeaway: { idempotent: true },
+  atlas_eureka: { idempotent: true },
+} as const;
+
+/** Every tool, by name. */
+export const ATLAS_TOOL_NAMES = [...ATLAS_READ_TOOLS, ...Object.keys(ATLAS_WRITE_TOOLS)] as readonly string[];
 
 export const createAtlasMcpServer = (ctx: AgentCtx): McpServer => {
   const server = new McpServer(
@@ -117,6 +145,87 @@ export const createAtlasMcpServer = (ctx: AgentCtx): McpServer => {
       annotations: READ_ONLY,
     },
     async () => asText(atlasKidCorner(ctx)),
+  );
+
+  // --- PR-M2: participation -------------------------------------------------
+
+  server.registerTool(
+    "atlas_mark_read",
+    {
+      title: "Mark a page read",
+      description:
+        "Log a page the player actually read in this conversation, so it counts the same as reading it on the web (opens the node too, the first time). Only for reading that really happened here. Repeats on the same day change nothing.",
+      inputSchema: {
+        node: nodeRef.describe("Node title or id"),
+        level: z.enum(atlasRungLevels).optional().describe("The level they read: eli10 | onepager (default) | deepdive"),
+      },
+      annotations: WRITE_IDEMPOTENT,
+    },
+    async (args) => asText(atlasMarkRead(ctx, args)),
+  );
+
+  server.registerTool(
+    "atlas_quiz",
+    {
+      title: "Quiz, one question at a time",
+      description:
+        "A node's quiz, graded on the server. Call with no answers for question 1; call again with all the player's picks so far (choice numbers 0-3) to get the next question. With three picks it grades and logs the attempt; a pass masters the node. Answers are never shown.",
+      inputSchema: {
+        node: nodeRef.describe("Node title or id"),
+        answers: z
+          .array(z.number().int().min(0).max(3))
+          .max(3)
+          .optional()
+          .describe("The player's picks so far, in order"),
+      },
+      annotations: WRITE,
+    },
+    async (args) => asText(atlasQuiz(ctx, args)),
+  );
+
+  server.registerTool(
+    "atlas_chart",
+    {
+      title: "Chart a discovery",
+      description:
+        "Turn an off-map question into a discovery: a side passage on the player's map, named for them, attached near where they were (or near `from`). Placement happens overnight. Ask the player first.",
+      inputSchema: {
+        question: z.string().trim().min(3).max(300).describe("The question or topic, in a few words"),
+        from: nodeRef.optional().describe("The node it came up from (default: where they were last)"),
+      },
+      annotations: WRITE_IDEMPOTENT,
+    },
+    async (args) => asText(atlasChart(ctx, args)),
+  );
+
+  server.registerTool(
+    "atlas_takeaway",
+    {
+      title: "Save a takeaway",
+      description:
+        "Save what the player would keep from a node, in their own words, to their field journal (it goes into the Atlas Annual). Not your summary.",
+      inputSchema: {
+        node: nodeRef.describe("Node title or id"),
+        text: z.string().trim().min(3).max(500).describe("The player's own words"),
+      },
+      annotations: WRITE_IDEMPOTENT,
+    },
+    async (args) => asText(atlasTakeaway(ctx, args)),
+  );
+
+  server.registerTool(
+    "atlas_eureka",
+    {
+      title: "Log a eureka",
+      description:
+        "The player met a node or branch in real life (a play, a museum, a conversation). Stamps it on the map with their words.",
+      inputSchema: {
+        node: nodeRef.describe("Node or branch title or id"),
+        text: z.string().trim().min(3).max(500).describe("What they saw, in their words"),
+      },
+      annotations: WRITE_IDEMPOTENT,
+    },
+    async (args) => asText(atlasEureka(ctx, args)),
   );
 
   return server;
