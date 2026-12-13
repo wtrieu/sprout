@@ -2,8 +2,9 @@
 
 Status: owner-approved 2026-12-11. **The five pillars (section 2) are the
 direction for all Atlas work from 2026-12-12 on**, not only the agent
-surface; `docs/atlas.md` points here. PR-M1 (section 4) is built; M2–M5 are
-planned and get their own specs when they are next. Spec of record for what
+surface; `docs/atlas.md` points here. PR-M1 (section 4) is built; M2
+(participation, section 4a; spec in `docs/atlas.md` "PR-M2") is built;
+M3–M5 are planned and get their own specs when they are next. Spec of record for what
 is already shipped stays `docs/atlas.md`.
 
 ## Context
@@ -283,6 +284,34 @@ and no migration.
   character = no fog, as on the web).
 - Every tool is annotated `readOnlyHint`; nothing writes, including the
   stale-row reapers the web routes run on read.
+
+## 4a. PR-M2 as built: participation
+
+Spec of record: `docs/atlas.md` "PR-M2". Five write tools join the six read
+tools: `atlas_mark_read`, `atlas_quiz`, `atlas_chart`, `atlas_takeaway`,
+`atlas_eureka` (`lib/atlas/agent/write.ts`). The M1 invariant "v1 writes
+nothing" now holds for the read tools only.
+
+- **One engine.** The visit and quiz routes' logic moved into
+  `lib/atlas/actions.ts` (`recordVisit`, `submitQuiz`); the web routes and
+  the agent call the same functions, and the seeds route and `atlas_chart`
+  share `captureSeed` (`seeds.ts`). Agent events carry `via: "agent"`;
+  web events stay untagged.
+- **New verbs:** `takeaway` and `eureka`, no XP.
+- **Discoveries** are pending seeds anchored to a map (`atlas_seeds.map_id`
+  set while pending) with the anchor node and discoverer in the `add_seed`
+  event. `placePendingSeeds` places an anchored seed only into its map and
+  tells the placer where the player was; the nightly `engine` job places
+  anchored seeds (before PR-M2 placement ran only with the weekly note and
+  a map draft). `atlas_read` shows `chartedBy` on a placed discovery.
+- **Annotations:** read tools `readOnlyHint: true`; write tools
+  `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint` true
+  except `atlas_quiz`.
+- **Checked end to end** with `DEV_BYPASS_AUTH=true next dev` on a copy of
+  the prod DB and curl: tools/list, every write tool, the journal, and the
+  events written.
+- **Not in M2:** a web surface for takeaways and eurekas, and "charted by"
+  on the web node page (atlas-core owns it).
 
 ## 5. Verification
 
