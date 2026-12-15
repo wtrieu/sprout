@@ -1259,6 +1259,416 @@ as on the web. No schema change and no migration.
   `readOnlyHint`, write tools `readOnlyHint: false` / `destructiveHint:
   false`, `idempotentHint` where the table says so.
 
+### M3–M5: what the live data changed (2026-12-14)
+
+`docs/atlas-agents.md` §3 sketched M3–M5 before anyone looked at the live
+DB. Three facts reshaped them, and the owner decided each one (2026-12-14):
+
+| Fact (prod, 2026-12-14) | Decision |
+|---|---|
+| One player (the owner). The child is 19 months old. Zero "save for the child" bookmarks since PR3 shipped. | **M3 is parent → toddler.** Atlas makes things *for* the child: a bedtime book from a node, saves from conversation, and things the child noticed. Jigsaw dinners, co-op achievements and the kid's own sticker map wait until there is a second player and the child is about 4. |
+| Only 67 of 300 nodes (22%) have a verified image. 32 one-pagers stored `visuals_json = '[]'`, so the visuals backfill will never re-ask them. | **Image backfill + fallback.** M4 opens with a one-off images-only backfill (same Commons verification). A mastered node that still has no image earns a verified book or reading as its specimen. |
+| The Annual's raw material is takeaways, and the web has no way to write one. | **The Annual is a PDF made on demand** (any range; the default is the year so far). M3 adds a takeaway box on the web so the book has something to print. |
+
+Order: M3 → M4 → M5, one PR each. M4 and M5 split into lettered PRs
+because each part ships on its own. Every PR runs the three gates and lands
+from a `claude/` branch. **atlas-core runs alone**: any part that touches
+the schema, `lib/markdown.ts` or the node page waits until no other writing
+agent is running.
+
+Not in M3–M5 (still the pillars, still unscheduled): lenses and vibe doors,
+seasons and episodes, timed events, on-this-day hooks, gifting between
+players.
+
+### PR-M3 — the family loop, parent → toddler (spec 2026-12-14)
+
+Pillars: **D** (a family's curiosity), with **C** (takeaways feed the
+Annual) and **E** (tonight's story). The goal is that something the parent
+read today reaches the child tonight, at the child's age, without a second
+trip to the web. One migration (0020).
+
+**Part 0 — the M2 follow-up on the node page (atlas-core).** It shares
+files with part 1, so it ships here.
+
+- "Charted by <name>, <Mon YYYY>" under the title of a node placed from a
+  discovery (`seedOrigins`). A node charted *for the child* (part 4) reads
+  "Noticed by <child> · charted by <name>".
+- "Your notes" panel: this player's `takeaway` and `eureka` events on the
+  node, newest first, in their own words, with the date and a small "from
+  a conversation" mark when `via: "agent"`. Other players' notes stay
+  private (no sharing switch yet; there is one player).
+- A one-line **takeaway box** under the quiz: ≤ 280 characters, writes the
+  same `takeaway` event as the agent (no `via`), with the same idempotency
+  rule (same node, same text). The route is `POST
+  /api/atlas/nodes/[id]/takeaway`, and it 401s without a character (a
+  takeaway is per-player, unlike a bookmark).
+- The node payload gains `chartedBy` and `notes`, so the agent and the web
+  read the same thing.
+
+**Part 1 — "Make it a story" (progression-engine + stories).** The
+`HOOK(atlas-story)` button turns on.
+
+- **Migration 0020 (atlas-core):** `atlas_bookmarks.story_requested_at`
+  (timestamp, nullable). It is the claim, like `kid_started_at`.
+- `POST /api/atlas/bookmarks/[id]/story` → `requestStory(db, bookmarkId,
+  player, deps)` in `lib/atlas/actions.ts`:
+  - an atomic claim: `UPDATE … SET story_requested_at = now WHERE id = ?
+    AND story_id IS NULL AND (story_requested_at IS NULL OR
+    story_requested_at < now - 30 min)`. No row changed → 409 with the
+    bookmark (a book exists or one is being written);
+  - spawns `job:express-story --topic <storyTopicForBookmark> --lane
+    nonfiction --bookmark <id>` detached, exactly as the stories route
+    does;
+  - logs `request_story` `{ bookmarkId, via? }` for the player.
+- `scripts/express-story.ts` (stories area, small): `--lane <lane>` pins
+  the premise batch to one lane (it is free today); `--bookmark <id>`
+  writes `atlas_bookmarks.story_id` once the story row exists. A run that
+  fails clears nothing: the 30-minute window re-opens the button.
+- **UI:** the button on the node page and `/atlas/bookmarks` is enabled
+  while `story_id` is null and no claim is fresh, shows "Writing… (about
+  N min)" while the claim is fresh, and becomes "Read the book →" (the
+  story page) once `story_id` is set.
+- **Age:** the express pipeline already writes for the child's age from
+  `children.dob`. Nothing in Atlas restates it.
+
+**Part 2 — save for the child from conversation (agent tools).**
+
+- `saveForChild(db, input)` moves out of the bookmarks POST into
+  `actions.ts` (the M2 pattern: one engine, two callers). It inserts the
+  bookmark, logs `save_for_child` (+ `via`), and spawns the kid job
+  through an injected `spawnKid`.
+- New write tool **`atlas_save_for_child(node, note?, targetAgeYears?)`**.
+  It is idempotent: the bookmark is unique per node, so a second save
+  returns the existing one. **Deliberate exception to M2's "the agent path
+  spawns nothing":** the kid version is the save's own product, not a side
+  effect, it is bounded to one per node, and without it tonight has
+  nothing to read. It is the same job the web save spawns.
+- New write tool **`atlas_make_story(node | bookmark)`** calls
+  `requestStory` with `via: "agent"`. It returns `writing` / `exists` (with
+  the story URL) / `not_saved` (save first). It writes nothing else and
+  never waits for the book.
+
+**Part 3 — tonight (read tool).** `atlas_kid_corner` gains a `tonight`
+block, chosen without an LLM:
+
+1. A node this player read today that has a ready kid version: its
+   `kid_md` (words to say aloud) and `kid_today` (one thing to try).
+2. Else, a node read today that isn't saved yet: `{ node, suggest:
+   "save_for_child" }`, so the agent offers the save.
+3. Else, the newest ready kid version from the last 7 days.
+
+It also adds `book` (title + URL) when that bookmark has a story. The
+server instructions gain: at the end of an evening session, offer
+tonight's line or the save; never invent a kid version.
+
+**Part 4 — noticed by the child (pillar D for a toddler).** A
+19-month-old doesn't ask "why is the sky blue?", but they point at the moon
+every night, and that is a question too.
+
+- `atlas_chart(question, from?, forChild?: true)`, and the same checkbox
+  on the web "Add to Atlas" box, add `forChildId` to the `add_seed` data.
+  It's data, so no schema change.
+- The placement prompt treats a `forChild` seed as a question asked at the
+  child's age: prefer a node a parent can show (an object, an animal, a
+  place) over an abstraction. The placed node gets an eli10 first.
+- `/atlas/bookmarks` gains a "<child>'s finds" section: every node placed
+  from a `forChild` seed, across maps, oldest first. Over a year it becomes
+  the "Questions <child> asked" list the pillar describes, without forcing
+  a branch into any one map.
+
+**Events and rewards (progression-engine):**
+
+- New verb: `request_story` `{ bookmarkId, via? }`. `save_for_child` and
+  `add_seed` gain `via` / `forChildId`.
+- One new base achievement, `first-bedtime-book` ("a node became a book"),
+  with the usual loot box. No XP: stamps stay the only XP source.
+
+**Files:** migration 0020 + `schema.ts`, `lib/atlas/actions.ts` (+test),
+`kid.ts`, `seeds.ts`, `events.ts`, `game/achievements.ts`, the bookmarks
+route + `bookmarks/[id]/story` route + `nodes/[id]/takeaway` route, the
+node page, `/atlas/bookmarks`, `lib/atlas/agent/{tools,write,server}.ts`,
+`scripts/express-story.ts`, `docs/atlas-agents.md` (§4b as built).
+
+**Tests:**
+
+- the story claim (two concurrent requests → one spawn, one 409; a stale
+  claim re-opens);
+- `--bookmark` writes `story_id`, and a failed run leaves it null;
+- `saveForChild` parity (web and agent leave the same bookmark and events);
+- `atlas_save_for_child` idempotency;
+- `tonight` selection order on a fixed clock, never returning a node the
+  player didn't read;
+- `forChild` reaching the placement prompt and the finds list;
+- the takeaway box's 401 and idempotency;
+- notes are private to their player;
+- `server.test.ts`: thirteen tools, with the right annotations.
+
+**Not in M3:** jigsaw dinners, co-op achievements, the kid's own map,
+voice capture (the phone's claude.ai voice mode already talks to the
+connector), a frontier-note line for the child.
+
+### PR-M4 — cases and inhabitants (spec 2026-12-14)
+
+Pillar **B** (play instead of study), with **E** (a case arrives each
+week; clues call back to old pages). Three PRs, in this order.
+
+#### M4a — image backfill (learning-engine; prerequisite)
+
+- `job:atlas images (--map <id> | --all) [--force]` → `backfillImages`
+  in `preload.ts`. For every node with a ready one-pager and **no
+  verified image**, one images-only call (the one-pager as source, the
+  existing image prompt rules, `models.onepager`) →
+  `verifyAndStoreImages(db, nodeId, "backfill", …)`. It never touches
+  `visuals_json`; that is the bug that left the 32 `'[]'` rows unasked.
+- A node that already has a `backfill`-proposed rejection is skipped
+  unless `--force`, so a node with no good picture isn't asked forever.
+  Workers and sharding as in preload.
+- It prints the coverage before and after per map. The PR description
+  records the prod numbers. No UI change: images already render.
+
+#### M4b — cases (atlas-core for the schema, learning-engine for drafting)
+
+A case is **one real artifact, one question about it, 2–4 clue pages
+already on the map, and a filing**. The evidence is real (a verified
+image), the clues are real pages (stored one-pagers), and the model only
+*selects* clues and writes the question, filing and reveal from text it
+was handed.
+
+- **Migration 0021 (atlas-core): `atlas_cases`** has these columns:
+  - `id`;
+  - `map_id`;
+  - `image_id` (FK `atlas_images`, verified only: the artifact);
+  - `title`;
+  - `question` (the hook: "Why did this drawing get its author put on
+    trial?");
+  - `clue_node_ids` (JSON, 2–4 ids on this map);
+  - `filing_json` (one question, four choices, `answer`, `why`, secret
+    like `quiz_json`);
+  - `reveal_md` (≤ 200 words, the markdown subset, no links);
+  - `status` (`drafting`/`ready`/`failed`), `error`, `model`;
+  - `created_at`, `ready_at`.
+
+  Cases are household-shared, like maps. Per-player progress is derived
+  from events.
+- **`lib/atlas/cases.ts` `draftCase(db, mapId, deps)`** (learning-engine):
+  1. **Pick the artifact:** a verified image on a node with a ready
+     one-pager, not used by another case, preferring images whose node
+     this household has read (the case calls back to it).
+  2. **Candidate clues:** that node's siblings, children and same-branch
+     nodes with ready one-pagers, at most 12, as `{ id, title, blurb }`.
+     The model picks 2–4 by id and may not invent one. At least one picked
+     clue must be unread by the active player, so the case leads somewhere
+     new. At least one should be a page read ≥ 30 days ago, when one
+     exists: retrieval practice without flashcards.
+  3. **One writer call** with the artifact's caption and attribution, the
+     chosen pages' one-pagers verbatim, and the rules: every claim in
+     the reveal comes from those pages, and the right filing choice needs
+     at least two clues. Zod + one repair.
+  4. **One judge call** (`models.judge`): "is every claim in the reveal
+     supported by these pages, and is the filing answerable from them?"
+     A no → one revision, then `failed`. This is what earns "the
+     evidence is real" and keeps cases out of the never-judged one-pager
+     path.
+- **Cadence:** the weekly `note` job drafts one case for the active map
+  when it has fewer than 2 unfiled ready cases ("a case arrives on
+  Wednesday"; the frontier email gets one line teasing the question). By
+  hand: `job:atlas case --map <id> [--node <id>]`.
+- **Filing (progression-engine):**
+  - `fileCase(db, { caseId, player, choice, via? })` in `actions.ts` logs
+    `file_case` `{ caseId, correct, via? }`.
+  - There are no hard locks: filing works any time, wrong filings cost
+    nothing, and the player can retry freely.
+  - The reveal and the `why` are shown only after a correct filing. A miss
+    says only "not quite": no right answer, and no hint about which clue
+    was missed.
+  - A clue is "found" when the player has a `read_rung` on that node, ever
+    (derived, no event).
+- **Rewards:** base achievements `first-case` and `five-cases`, with loot
+  as usual. Filing gives **no XP**: the node quiz stays the one route to
+  mastery.
+- **Web (skill-tree-ui):**
+  - `/atlas/[mapId]/cases` (open and filed cases) and
+    `/atlas/[mapId]/cases/[caseId]`: the artifact at full size with its
+    attribution, the question, and the clues. An unread clue shows as a
+    rumor (its live question, title withheld, as M1 does) and links to the
+    node. The page also has the filing form, and the reveal after a
+    correct filing.
+  - A case marker on the map at the artifact's node.
+- **Agent:**
+  - `atlas_case(case?)` is a read tool. With no case it lists ready cases
+    with filed or unfiled state and clues found. With a case it returns
+    the artifact (thumb URL, caption, attribution), the question, and the
+    clues, unread ones as rumors.
+  - `atlas_file_case(case, choice?)` is a write tool and stateless like
+    the quiz. Without `choice` it returns the four choices; with `choice`
+    it grades. It never carries `answer`, `why` or the reveal on a miss.
+  - The server instructions gain: present the artifact first, let the
+    player investigate by reading clues, and never solve the case for
+    them.
+
+#### M4c — inhabitants (agent tools; atlas-core for one column)
+
+The agent is the GM, so **the server makes no LLM call**. Atlas hands the
+agent a grounded character sheet and the rules, and the agent plays the
+part.
+
+- **Historical figures only.**
+  - Migration 0022 (atlas-core): `atlas_nodes.living` (boolean, nullable).
+  - A one-off classifier, `job:atlas living --map <id> | --all`, makes one
+    call per map with that map's `thinker` titles and returns living /
+    dead / unsure per title. Unsure is stored as null.
+  - New thinker nodes get tagged at draft time.
+  - **Only `living = false` may be met**, so null refuses. This matters
+    now: the Domain Driven Design map's thinkers are mostly living people.
+- **`atlas_meet(node, with?)`** is a write tool. It logs `meet` `{ nodeId,
+  withNodeId?, via }`, idempotent per node pair per day. It returns:
+  - **the sheet:** name, the one-pager verbatim as the *only* biography,
+    the verified readings, a verified portrait if the node has one, and
+    the node's tier for this player;
+  - **dinner party:** with `with` (a second thinker), both sheets plus any
+    stored `sidebyside` visual whose column headers name both, rendered as
+    the M1 table;
+  - **the rules:** speak as the figure, hosted by the persona, who opens
+    and closes the scene; stay inside the page; for anything the page
+    doesn't cover, say "the page doesn't say", out of character; no
+    modern opinions put in their mouth; family-friendly.
+  - Refusals: a non-thinker node, `living != false`, and a node with no
+    ready one-pager each return why.
+- **Debate mode** is server instructions over the same sheet: the player
+  picks a side, the agent argues the other from the page, and the persona
+  referees. A Skeptic-class player gets it offered first (the class's
+  home, `currentClass`).
+- **Rewards:** a base achievement `dinner-party` (a `meet` with `with`).
+  The jigsaw co-op version waits for a second player (M3 "Not in").
+- **Tests:**
+  - case drafting: clue ids restricted to the candidates, at least one
+    unread clue, the judge-failure path;
+  - filing secrecy (no `answer`/`why`/reveal on a miss in any web or
+    agent output);
+  - clue-found derivation;
+  - the weekly cadence cap;
+  - the backfill never touching `visuals_json` and its skip-on-rejection
+    rule;
+  - `atlas_meet` refusing living, null and non-thinker nodes;
+  - the dinner-party sidebyside match;
+  - `meet` idempotency;
+  - `server.test.ts` tool count and annotations.
+
+### PR-M5 — cabinet, annual, wormholes (spec 2026-12-14)
+
+Pillars **C** (it leaves something behind) and **A** (wormholes make
+territory). Three PRs; M5a needs M4a's backfill.
+
+#### M5a — the cabinet (skill-tree-ui + agent; no schema)
+
+- **Derived, never stored.** `lib/atlas/cabinet.ts` `cabinetFor(db,
+  playerId)` returns one specimen per node this player has **mastered**
+  (quiz passed):
+  - the node's first verified image by position, with author, license and
+    the Commons description link;
+  - else its first verified reading (a book from Open Library or a
+    Wikipedia article) as a "book specimen" card;
+  - else a plain title card. With M4a's backfill this should be rare.
+  - Each filed case adds its artifact as a "case file" specimen.
+- **Sets** are branches. A branch's set is complete when every non-skipped
+  node in it is mastered, and that event is the same as the branch cape,
+  so it needs no new reward rule. Partial sets show `?` slots for unmastered
+  nodes (fog rules: no title for an unopened node).
+- **Web:** `/atlas/cabinet` is a museum wall grouped by field, then by
+  set. Each specimen opens a card (the full image, attribution, the node,
+  the date mastered). It replaces nothing: the collection grid stays the
+  per-map view.
+- **Agent:** `atlas_cabinet(map?)` is a read tool: specimens with thumb
+  and attribution, set progress as counts. The briefing's teaser counts
+  gain "new in the cabinet since your last visit".
+
+#### M5b — the Atlas Annual (atlas-core for the table, then the job)
+
+- **Migration 0023: `atlas_annuals`** has `id`, `player_id`, `from`, `to`
+  (ISO dates), `status`, `path`, `page_count`, `error`, `created_at` and
+  `ready_at`. The row is the job status.
+- `job:atlas annual --player <id> [--from YYYY-MM-DD] [--to …]` (default
+  1 January to today) → `lib/atlas/annual.ts` writes the PDF to
+  `data/annual/<player>-<from>-<to>.pdf`.
+- **Assembly is selection only: no LLM in v1.** The book contains:
+  - **Cover:** the player's name, title and class, the persona, the date
+    range, the total level, and the sprite rendered from its parts.
+  - **One spread per node** the player read a one-pager of in the range,
+    grouped into chapters by map, in reading order. Left page: the
+    specimen (from M5a) with attribution. Right page: the hook, then the
+    player's takeaways and eurekas verbatim and dated. In the margin: the
+    kid line (`kid_today`) when the node was saved for the child.
+  - **"Charted by you"** chapter: the discoveries placed in the range,
+    with the question as asked and where it landed. "<Child>'s finds"
+    follow (M3 part 4).
+  - **Back matter:** achievements earned in the range (revealed ones
+    only), every verified reading from those nodes, and an image credits
+    page (every Commons file, author and license; the licenses require
+    it).
+- **PDF:**
+  - `pdf-lib` + `@pdf-lib/fontkit` with one bundled OFL serif TTF.
+    StandardFonts are WinAnsi-only and would drop Greek, accents beyond
+    Latin-1 and many quote marks.
+  - Images are fetched from Commons `thumbUrl` at build time (1200px) and
+    cached under `data/annual/cache/`. A failed fetch falls back to the
+    title card and never fails the book.
+  - Pages are 8.5×8.5 in, so it prints on any square photo-book service.
+    A print-service template stays out of v1.
+- **Web:** "Make my Annual" on the player page: a range picker (this year,
+  last season = the last 3 months, custom), a 202 + polled row, and
+  download when ready. `GET /api/atlas/annuals/[id]/pdf` streams the file
+  to its own player only. One drafting annual per player (an atomic
+  claim, like the stories).
+- **Thin-book guard:** below 5 spreads the page says so and offers to
+  include everything read, not only nodes with takeaways. A book is never
+  refused.
+
+#### M5c — wormholes (atlas-core for the table, learning-engine for content)
+
+- **Migration 0024: `atlas_wormholes`** has these columns:
+  - `id`;
+  - `a_node_id`, `b_node_id`, on different maps, stored with `a < b`;
+  - `title`, `blurb` (the live question the bridge answers);
+  - `hook`, `body_md` (one-pager length, the markdown subset);
+  - `status`, `model`, `error`;
+  - `created_at`, `ready_at`.
+
+  `UNIQUE(a_node_id, b_node_id)`.
+- **Finding them, nightly in the `engine` job (learning-engine):**
+  1. **Candidates, no LLM:** cross-map pairs whose normalized titles match
+     (the same thinker on two maps), plus the top pairs by `cosine` over
+     `lib/embeddings` vectors of `title + blurb` above a threshold tuned
+     on prod. That is at most 20 candidates a night, and only between
+     maps the household has *both* opened.
+  2. **One confirm call per candidate** (`models.onepager`): "is there a
+     real, specific connection a curious reader would enjoy? If so, a
+     title and the live question". A no is stored as a `failed` row with
+     the reason, so it's never asked again.
+  3. If the embedding model is down, the lexical candidates still run.
+- **Body on first open,** like a rung: drafted from both nodes'
+  one-pagers only (`ensureRung`'s validate + repair, no judge), cached
+  forever, with no readings of its own (each side links to its node's).
+- **Visible per player** only once they have read a one-pager on **both**
+  sides (derived from events). Before that it doesn't exist for them: no
+  rumor and no count, so the surprise survives.
+- **Events and rewards:** `open_wormhole` `{ wormholeId, via? }`, no XP,
+  plus a base achievement `first-wormhole`. Wormholes are a natural input
+  for the Synthesist perk and the nightly model pass, which already reads
+  every verb.
+- **Web (skill-tree-ui):** a portal mark on both endpoint nodes and the
+  wormhole page (both endpoints linked, the body).
+- **Agent:** `atlas_read` accepts a wormhole id, and the briefing lists
+  newly opened ones by title (they are earned, not rumors).
+- **Tests:**
+  - the cabinet: mastered-only, fallback order, case files, set
+    completion matching the branch rule;
+  - the Annual: range filtering, revealed-only achievements, the credits
+    page listing every image used, the image-fetch fallback, and a
+    non-Latin title rendering;
+  - wormholes: candidate generation only across maps the household opened,
+    the both-sides visibility rule, a stored refusal never re-asked, and
+    `UNIQUE` on the pair.
+
 ### Known gaps and follow-ups (not scheduled)
 
 - Readings rejected for *network* reasons are only retried by "Regenerate";
