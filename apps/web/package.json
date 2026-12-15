@@ -26,7 +26,9 @@
     "job:express-story": "tsx ../../scripts/express-story.ts",
     "job:atlas": "tsx ../../scripts/atlas.ts",
     "sprite:placeholders": "tsx ../../scripts/sprite-placeholders.ts",
-    "story:import": "tsx ../../scripts/import-story-candidate.ts"
+    "story:import": "tsx ../../scripts/import-story-candidate.ts",
+    "staging:fixture": "tsx ../../scripts/staging.ts fixture",
+    "staging:reset": "tsx ../../scripts/staging.ts reset"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.115.0",

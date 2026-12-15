@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { StagingBanner } from "@/components/StagingBanner";
 
 const navItems = [
   { href: "/home", label: "Home" },
@@ -15,6 +16,7 @@ const navItems = [
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
+      <StagingBanner />
       <header className="sticky top-0 z-10 border-b border-neutral-800 bg-neutral-950/80 backdrop-blur">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
           <Link href="/home" className="text-lg font-semibold tracking-tight">

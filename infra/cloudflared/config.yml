@@ -21,4 +21,10 @@ ingress:
     originRequest:
       noTLSVerify: true
       connectTimeout: 30s
+  # Staging for the Muse UI tester (docs/muse-tester.md). Its own Access app
+  # (sprout-staging) admits only the tester and the owner.
+  - hostname: sprout-staging.jetfoundry.io
+    service: http://localhost:3110
+    originRequest:
+      connectTimeout: 30s
   - service: http_status:404

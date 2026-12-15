@@ -1,7 +1,9 @@
 # Muse as a UI tester: spec
 
-Status: **proposed 2026-12-14** for issue #124. Nothing here is built yet.
-Section 7 lists the decisions Waylan needs to make before the build starts.
+Status: **built 2026-12-14** (issue #124), using the recommended default
+for each decision in section 7. **Section 5 is the install runbook**; the
+Cloudflare steps in 4.4 are still to do by hand. Section 8 records two
+findings from the build.
 
 ## 1. Goal
 
@@ -63,7 +65,7 @@ player on a separate DB.
 ### 4.1 Staging instance on the Mac mini
 
 - **Process:** `com.sprout.web-staging` (new plist in `infra/launchd/`)
-  runs `pnpm --filter web exec next start --port 3101 --hostname 127.0.0.1`
+  runs `pnpm --filter web exec next start --port 3110 --hostname 127.0.0.1`
   from the same checkout and `.next` build as prod. That means staging
   always runs the deployed code (but see 4.7).
 - **Env:**
@@ -73,16 +75,27 @@ player on a separate DB.
     images are served
   - `ALLOWED_EMAILS=<tester email>,waylantrieu@gmail.com`
   - `SPROUT_BASE_URL=https://sprout-staging.jetfoundry.io`
-  - **no `RESEND_API_KEY`**, so every email is a dry-run log line
+  - `DEV_BYPASS_AUTH=false`, `EMAIL_DRY_RUN=true` and an empty
+    `RESEND_API_KEY`, pinned: `next start` also loads the checkout's
+    `apps/web/.env.local`, and only keys the plist sets win over it (see 8).
+    The code enforces both on `SPROUT_ENV=staging` too.
   - the same Ollama and PATH values as prod
+- **Port 3110**, not 3101: a stray `sprout-review` server already holds
+  3101 (see 8).
+- **Migrates its own DB at every start** (`db:migrate` runs before
+  `next start`), so a deploy that adds migrations only needs a restart.
 - **Logs:** `/tmp/sprout-staging.log` and `/tmp/sprout-staging.err.log`.
-- **Visible marker:** when `SPROUT_ENV=staging`, the `(app)` layout shows a
-  fixed "STAGING · test data" strip. Every screenshot then says which
-  environment it came from, and nobody mistakes the two.
-- **Spawn guard** (pending decision D3): with `SPROUT_SPAWN_JOBS=off`, the
-  spawn sites (`runner.ts` and the jobs, premises and stories routes) skip
-  the spawn and log it, and the UI gets a clear "disabled on staging"
-  error instead of a job that never finishes.
+- **Visible marker:** a fixed "STAGING · test data · reset" tag in the
+  bottom-left corner of every `(app)` page, so every screenshot says which
+  environment it came from. It decides in the browser (hostname
+  `sprout-staging.*` or port 3110), because most pages are prerendered and
+  staging serves prod's build, so a server env read would be baked in.
+- **Spawn guard** (D3 = off): with `SPROUT_SPAWN_JOBS=off`,
+  `spawnAtlasJob` skips and logs passive triggers (visit prefetch, kid
+  versions), and the explicit generate routes (new map, retry, preload,
+  rung, frontier note, jobs run, premise generate and greenlight, express
+  story) answer 503 with "Background generation is turned off on staging".
+  A rung or kid version left drafting is reaped as stale later.
 
 The launchd nightly jobs (`atlas-engine`, `nightly`, `digest` and others)
 keep pointing at the prod DB only. Staging doesn't need them: achievements
@@ -156,7 +169,7 @@ deterministic and leaves the last run's state for Waylan to inspect.
    `*.jetfoundry.io` but not `*.sprout.jetfoundry.io`.
 2. **Tunnel ingress:** add a rule in `infra/cloudflared/config.yml` (part
    of the PR), placed before the 404 catch-all:
-   `hostname: sprout-staging.jetfoundry.io → http://localhost:3101`. Then
+   `hostname: sprout-staging.jetfoundry.io → http://localhost:3110`. Then
    restart `com.sprout.cloudflared`.
 3. **Login method:** in Zero Trust → Settings → Authentication, make sure
    **One-time PIN** is enabled.
@@ -279,50 +292,77 @@ No severity labels: priority is the backlog loop's call at triage.
 - **A GitHub machine user** for Muse, if the `muse` label and footer turn
   out not to be enough attribution (decision D4).
 
-## 5. Build plan
+## 5. As built, and the install runbook
 
-**PR 1, code (about 300 lines):**
-- `SPROUT_ENV` banner in `(app)/layout.tsx`.
-- `lib/staging/reset.ts`, `/api/staging/reset` and the `/staging` page.
-- The `scripts/staging/build-fixture.ts` and `reset.ts` scripts, plus the
-  `staging:fixture` and `staging:reset` package scripts.
-- The spawn guard, if D3 says off.
-- `infra/launchd/com.sprout.web-staging.plist` with `CHANGE_ME` for the
-  tester email.
-- The ingress rule in `infra/cloudflared/config.yml`.
-- This doc turned into the runbook.
-
-Tests:
-- The fixture allowlist excludes every private table, and the guard is
-  that a newly added table isn't copied.
-- The scrub check fails on a planted name.
-- Reset restores the tester's loadout and loot after changes, and survives
-  a schema that is one migration ahead of the fixture.
-- The reset route is a 404 without `SPROUT_ENV=staging`.
-- The spawn guard short-circuits.
-
-**Waylan, by hand:**
-- The Cloudflare steps in 4.4.
-- The tester mailbox (D1) and Muse's browser profile.
-- Install the plist, then run `pnpm staging:fixture` and
+**In the repo:**
+- `lib/staging/`:
+  - `env.ts`: the switches
+  - `fixture.ts`: the allowlist, the seed and the scrub check
+  - `reset.ts`: the in-place reset
+- `scripts/staging.ts`, run as `pnpm staging:fixture` and
   `pnpm staging:reset`.
+- `POST /api/staging/reset` and the `/staging` page, both 404 off staging.
+- `components/StagingBanner.tsx`.
+- `infra/launchd/com.sprout.web-staging.plist`.
+- The `sprout-staging` ingress rule in `infra/cloudflared/config.yml`.
+
+**Install (Waylan, on the mini, after merging and deploying):**
+1. Do the Cloudflare steps in 4.4: DNS route, Access app, and one-time PIN
+   login.
+2. Build the fixture from prod. Prod is only read:
+   ```bash
+   pnpm staging:fixture -- --tester-email waylantrieu+muse@gmail.com
+   ```
+   If it stops with "scrub check failed", a prod email or child name is in
+   copied content. The message names the table, column and row; fix or
+   drop that row, or leave the table out of the allowlist.
+3. Create the staging DB:
+   ```bash
+   pnpm staging:reset
+   ```
+4. Copy the plist to `~/Library/LaunchAgents/` and replace
+   `CHANGE_ME_TESTER_EMAIL` with the same email. Then load it:
+   ```bash
+   launchctl load -w ~/Library/LaunchAgents/com.sprout.web-staging.plist
+   ```
+5. Restart `com.sprout.cloudflared` so it picks up the ingress rule.
+
+**After each deploy:**
+```bash
+launchctl kickstart -k gui/$(id -u)/com.sprout.web-staging
+```
+Rebuild the fixture (step 2) only when you want fresher maps.
 
 **Checks after setup:**
-1. `curl -H 'cf-access-authenticated-user-email: nobody@example.com' 127.0.0.1:3101/atlas`
-   returns 403. This also confirms the middleware reads `ALLOWED_EMAILS`
-   at runtime rather than from build time.
-2. The same request with the tester email returns 200, and prod (3100)
-   returns 403 for the tester email.
-3. In a clean browser profile, the tester email gets past Access on
-   staging and is denied on prod.
-4. Muse runs one pass:
-   1. reset
+1. `curl -H 'cf-access-authenticated-user-email: nobody@example.com' 127.0.0.1:3110/atlas`
+   returns 403, and the tester email returns 200.
+2. In a clean browser profile, the tester email gets past Access on
+   staging and is refused by Access on prod.
+3. Muse runs one pass:
+   1. reset from `/staging`
    2. open the atlas and a map
    3. read a node
    4. open the Look panel
-   5. equip `hair-hood`, then take it off, and the chosen hair comes back
-   6. open the chest
+   5. equip the Wanderer's hood, then take it off, and the chosen hair
+      comes back
+   6. open the chest and see the class offer
    7. file a practice issue and close it
+
+**What has been verified (2026-12-14):**
+- The unit tests: allowlist, scrub, seed, reset (including against a
+  fixture one migration behind), the reset route, the spawn guard, and the
+  staging auth and email overrides.
+- A real fixture build from a read-only backup of prod, which passed the
+  scrub check.
+- This branch's build run as staging on 3110, with a `.env.local` that
+  turned the bypass on, where:
+  - 401 with no identity, 403 off the allowlist, 200 for the tester
+  - new map refused with 503
+  - hood on and off
+  - chest opened
+  - reset restored the look
+- Not yet verified: Cloudflare and a real browser. Those come after
+  install.
 
 ## 6. Acceptance criteria (from the issue) → where met
 
@@ -360,3 +400,29 @@ Tests:
 - **D5. Where Muse's browser runs.** For example, Claude in Chrome on a
   dedicated profile on your Mac, or a computer-use VM. Either works, as
   long as it's a profile that has never signed in as you.
+
+## 8. Found while building (2026-12-14)
+
+1. **Prod ignores the identity Access sends.** The prod checkout's
+   `apps/web/.env.local` sets `DEV_BYPASS_AUTH=true`. `next start` loads
+   it, and `com.sprout.web.plist` doesn't override it, so prod treats
+   *every* request as the first `ALLOWED_EMAILS` entry (the owner). A
+   request carrying the tester's email got 200 and came back as the
+   owner's character.
+   - Cloudflare Access is therefore prod's only gate, and the
+     `ALLOWED_EMAILS` "second lock" in 4.4 step 5 isn't active today.
+   - Every household member and every MCP client reaches prod as the
+     owner's player.
+   - Staging is protected (the plist pins and the code override). **Prod
+     is unchanged by this PR.** Turning the bypass off there is a separate
+     decision, because it changes who prod thinks each person is.
+2. **A stray server on port 3101.** A `next-server` from
+   `~/repos/sprout-review/apps/web` has been running since 2026-10-26 and
+   listens on all interfaces (`*:3101`). Staging uses 3110 instead. That
+   server is reachable from the LAN and probably isn't wanted.
+3. **Fixed here: saving a look always reported an error.** The Look panel
+   PATCHes `{ loadout }` alone, and `updatePlayer` then ran an empty
+   `.set()`, which drizzle rejects ("No values to set"). The look saved,
+   but the route answered 500 and the panel said "Couldn't save that
+   look." `updatePlayer` now returns the row unchanged when there's nothing
+   to set (`players/me/route.test.ts`).

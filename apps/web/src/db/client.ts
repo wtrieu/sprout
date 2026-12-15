@@ -5,7 +5,7 @@ import fs from "node:fs";
 import * as schema from "./schema";
 
 const dbUrl = process.env.DATABASE_URL ?? "../../data/sprout.db";
-const dbPath = path.isAbsolute(dbUrl) ? dbUrl : path.resolve(process.cwd(), dbUrl);
+export const dbPath = path.isAbsolute(dbUrl) ? dbUrl : path.resolve(process.cwd(), dbUrl);
 
 fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 

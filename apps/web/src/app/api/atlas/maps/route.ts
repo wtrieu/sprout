@@ -5,6 +5,7 @@ import { db } from "@/db/client";
 import { atlasMaps, atlasNodes, atlasRungs } from "@/db/schema";
 import { getPreset, presetKeys } from "@/lib/atlas/presets";
 import { enqueueMapDraft, reapStaleKids, reapStaleMaps } from "@/lib/atlas/runner";
+import { JOBS_DISABLED_MESSAGE, jobsDisabled } from "@/lib/staging/env";
 
 export const GET = () => {
   reapStaleMaps(db);
@@ -68,6 +69,7 @@ const CreateSchema = z
  * way the Atlas page polls until the row flips to ready/failed.
  */
 export const POST = async (req: NextRequest) => {
+  if (jobsDisabled()) return NextResponse.json({ error: JOBS_DISABLED_MESSAGE }, { status: 503 });
   const body = CreateSchema.safeParse(await req.json().catch(() => null));
   if (!body.success) {
     return NextResponse.json({ error: body.error.issues[0]?.message ?? "invalid" }, { status: 400 });

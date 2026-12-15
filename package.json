@@ -9,7 +9,9 @@
     "start": "pnpm --filter web start",
     "test": "pnpm --filter web test",
     "typecheck": "pnpm -r typecheck",
-    "lint": "pnpm -r lint"
+    "lint": "pnpm -r lint",
+    "staging:fixture": "pnpm --filter web staging:fixture",
+    "staging:reset": "pnpm --filter web staging:reset"
   },
   "engines": {
     "node": ">=22.0.0"

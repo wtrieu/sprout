@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { spawn } from "node:child_process";
 import { db } from "@/db/client";
 import { isLocked } from "@/lib/jobs";
+import { JOBS_DISABLED_MESSAGE, jobsDisabled } from "@/lib/staging/env";
 
 /**
  * "Run now" — spawn the orchestrator (optionally with a crawl first) as a
@@ -9,6 +10,7 @@ import { isLocked } from "@/lib/jobs";
  * takes minutes and must survive request timeouts.
  */
 export const POST = async (req: NextRequest) => {
+  if (jobsDisabled()) return NextResponse.json({ error: JOBS_DISABLED_MESSAGE }, { status: 503 });
   if (isLocked(db)) {
     return NextResponse.json({ error: "a run is already in progress" }, { status: 409 });
   }
