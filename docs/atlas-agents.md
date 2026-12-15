@@ -4,8 +4,10 @@ Status: owner-approved 2026-12-11. **The five pillars (section 2) are the
 direction for all Atlas work from 2026-12-12 on**, not only the agent
 surface; `docs/atlas.md` points here. PR-M1 (section 4) is built; M2
 (participation, section 4a; spec in `docs/atlas.md` "PR-M2") is built;
-M3–M5 are planned and get their own specs when they are next. Spec of record for what
-is already shipped stays `docs/atlas.md`.
+M3–M5 are specced in `docs/atlas.md` ("PR-M3", "PR-M4", "PR-M5", 2026-12-14),
+re-aimed by the live data: M3 is parent → toddler, M4 opens with an image
+backfill, the Annual is a PDF on demand. Spec of record for what is already
+shipped stays `docs/atlas.md`.
 
 ## Context
 
@@ -167,7 +169,10 @@ object. **M2** is participation (mark read, quiz, capture = discoveries,
 takeaway, eureka). **M3** is the family loop. **M4** is cases and
 inhabitants. **M5** is the cabinet, the annual and wormholes. Each later PR
 gets its own spec in `docs/atlas.md` when it's next, in the shape of the
-PR-A…PR-F specs.
+PR-A…PR-F specs. (Done 2026-12-14: see "M3–M5: what the live data changed"
+there. The family loop is parent → toddler for now; jigsaw dinners, co-op
+achievements and the kid's own map wait for a second player and an older
+child.)
 
 ## 4. v1 build (PR-M1): read-only remote MCP
 

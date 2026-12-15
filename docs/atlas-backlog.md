@@ -24,8 +24,12 @@ day, map, read, find, journal, kid corner). Next:
   quiz in conversation, capture as discoveries, takeaway, eureka (events
   tagged `via: agent`). Follow-ups: show "charted by" and the player's
   takeaways/eurekas on the web node page (atlas-core).
-- **M3 — family loop**, **M4 — cases and inhabitants**, **M5 — cabinet,
-  annual, wormholes**. Each gets a spec when it is next.
+- **M3 — family loop (parent → toddler)**, **M4 — cases and inhabitants**
+  (M4a image backfill, M4b cases, M4c inhabitants), **M5 — cabinet, annual,
+  wormholes** (M5a–c): specced 2026-12-14 in `docs/atlas.md`, not built.
+  Build in that order. M3 part 0 is the M2 follow-up above (atlas-core,
+  alone). Deferred until a second player exists and the child is ~4:
+  jigsaw dinners, co-op achievements, the kid's own map.
 
 ## P3 — game polish
 
