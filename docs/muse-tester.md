@@ -167,10 +167,13 @@ deterministic and leaves the last run's state for Waylan to inspect.
 1. **DNS:** `cloudflared tunnel route dns sprout sprout-staging.jetfoundry.io`.
    Keep the hostname one level deep: Universal SSL on the Free plan covers
    `*.jetfoundry.io` but not `*.sprout.jetfoundry.io`.
-2. **Tunnel ingress:** add a rule in `infra/cloudflared/config.yml` (part
-   of the PR), placed before the 404 catch-all:
-   `hostname: sprout-staging.jetfoundry.io → http://localhost:3110`. Then
-   restart `com.sprout.cloudflared`.
+2. **Tunnel ingress: nothing to do here.** The PR already adds the rule
+   `sprout-staging.jetfoundry.io → http://localhost:3110` to
+   `infra/cloudflared/config.yml`, before the 404 catch-all. The tunnel
+   reads that file from `~/repos/sprout`, so the rule takes effect only
+   once the merged code is in that checkout. Restart the tunnel then, as
+   the last install step in section 5, after the staging service is up.
+   The port is 3110, not 3101: 3101 is taken (see 4.1).
 3. **Login method:** in Zero Trust → Integrations → Identity providers,
    check that **One-time PIN** is listed. If it isn't, choose Add new
    identity provider → One-time PIN. (Older dashboards had this under
