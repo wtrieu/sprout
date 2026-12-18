@@ -26,6 +26,7 @@ import { eventData, logEvent, type EventVia } from "./events";
 import { onEventsLogged } from "./game/hooks";
 import type { PlayerRow } from "./players";
 import { atlasModels, cliLlm, type AtlasLlm } from "./llm";
+import { LIVING_DRAFT_RULE, LivingVerdictSchema, livingColumn } from "./living";
 import { storeReadings } from "./rungs";
 import { normalizeTitle, verifyReadings, type FetchLike } from "./verify";
 
@@ -257,6 +258,7 @@ const PlacementSchema = z.object({
   title: z.string().trim().min(1).max(120).nullish(),
   blurb: z.string().trim().min(1).max(300).nullish(),
   kind: z.enum(["school", "thinker", "concept", "text"]).nullish(),
+  living: LivingVerdictSchema.nullish(),
   reason: z.string().trim().min(1).max(500),
 });
 type Placement = z.infer<typeof PlacementSchema>;
@@ -295,12 +297,12 @@ ${input.outline}
 THE ITEM (${input.seed.kind}): ${input.seed.text}
 ${input.forChild ? `This is something ${input.forChild.name} (${input.forChild.ageText}) noticed, charted by a parent. Treat it as a question asked at that age: prefer a node a parent can show or point at (an object, an animal, a place, something that happens) over an abstraction, and title it in plain words.\n` : ""}${input.anchor ? `They wondered this while reading "${input.anchor.title}" in branch [${input.anchor.branchId}] ${input.anchor.branchTitle}. Prefer that branch when it fits; it is a side passage off where they were.\n` : ""}${input.seed.kind === "url" ? "It is a link; you cannot open it, so judge from the address and any words the owner wrote.\n" : ""}
 Choose exactly one action:
-- "attach": it belongs under one branch above. Set parentId to that branch's id (a number from the list, never a new one), and write title (the node's name, 2-6 words, plain text), blurb (one line: the live question it answers) and kind (one of school, thinker, concept, text).
+- "attach": it belongs under one branch above. Set parentId to that branch's id (a number from the list, never a new one), and write title (the node's name, 2-6 words, plain text), blurb (one line: the live question it answers), kind (one of school, thinker, concept, text) and living. ${LIVING_DRAFT_RULE}
 - "new_map": it is a different field from this map. Set title to a name for a map that would hold it.
 - "dismiss": it is not a learnable topic, or it is already on the map. Say which.
 Always give a one-sentence reason.
 
-Return JSON only, no prose: { "action": "attach", "parentId": 12, "title": "...", "blurb": "...", "kind": "concept", "reason": "..." }`;
+Return JSON only, no prose: { "action": "attach", "parentId": 12, "title": "...", "blurb": "...", "kind": "concept", "living": "unsure", "reason": "..." }`;
 
 export type SeedDeps = {
   llm?: AtlasLlm;
@@ -497,6 +499,7 @@ export const placePendingSeeds = async (
           blurb,
           kind: (placement.kind ?? "concept") satisfies AtlasNodeKind,
           discipline: null,
+          living: livingColumn(placement.kind ?? "concept", placement.living),
           seedId: seed.id,
         })
         .returning()

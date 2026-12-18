@@ -21,6 +21,7 @@ import {
   type AtlasNodeKind,
 } from "../../db/schema";
 import { disciplineRules } from "./disciplines";
+import { LIVING_DRAFT_RULE, LivingVerdictSchema, livingColumn } from "./living";
 import { seededRng } from "./game/loot";
 import { atlasModels, cliLlm, type AtlasLlm } from "./llm";
 import { promoteNextQueuedMap, type MapQueueDeps } from "./runner";
@@ -58,7 +59,16 @@ export const childKinds = ["school", "thinker", "concept", "text"] as const;
 
 export const BranchChildrenSchema = z.object({
   children: z
-    .array(z.object({ title: Title, blurb: Blurb, kind: z.enum(childKinds), discipline: Discipline }))
+    .array(
+      z.object({
+        title: Title,
+        blurb: Blurb,
+        kind: z.enum(childKinds),
+        discipline: Discipline,
+        // PR-M4c. Optional so an old-shaped answer still lands (untagged).
+        living: LivingVerdictSchema.nullish(),
+      }),
+    )
     .min(MIN_CHILDREN)
     .max(MAX_CHILDREN),
 });
@@ -69,6 +79,8 @@ export type DraftChild = {
   blurb: string;
   kind: AtlasNodeKind;
   discipline: AtlasDiscipline;
+  /** Thinkers only: false = a historical figure; null = untagged or unsure. */
+  living: boolean | null;
   position: number;
 };
 export type DraftBranch = {
@@ -111,13 +123,14 @@ THE OTHER BRANCHES (already covered elsewhere — do NOT place their schools, th
 ${input.otherBranches.map((b) => `- ${b}`).join("\n")}
 
 Return JSON only:
-{ "children": [ { "title": string, "blurb": string, "kind": "school" | "thinker" | "concept" | "text", "discipline": "reasoning" | "evidence" | "language" | "systems" | "creativity" } ] }
+{ "children": [ { "title": string, "blurb": string, "kind": "school" | "thinker" | "concept" | "text", "discipline": "reasoning" | "evidence" | "language" | "systems" | "creativity", "living": "living" | "dead" | "unsure" } ] }
 
 Rules:
 - 2 to 6 children, ordered by importance: the first is the one a newcomer must meet.
 - Each child is a school, a thinker, a concept, or a text — pick the kind that best names it.
 - A blurb is the live question the child answers, in one sentence ("Can a life be good if it ends badly?"), never a definition.
 - Titles are the names a good index would use.
+- ${LIVING_DRAFT_RULE}
 - ${disciplineRules().replace(/\n/g, "\n  ")}
 - Plain text in every string: no markdown, no quotation marks around titles.`;
 
@@ -151,6 +164,7 @@ export const normalizeMapDraft = (
         blurb: c.blurb.trim(),
         kind: c.kind,
         discipline: c.discipline,
+        living: livingColumn(c.kind, c.living),
         position: 0,
       });
     }
@@ -225,6 +239,7 @@ export const storeMapDraft = (db: DB, mapId: number, draft: MapDraft): number =>
             blurb: c.blurb,
             kind: c.kind,
             discipline: c.discipline,
+            living: c.living,
             rare: i === rareIdx,
           })
           .run();

@@ -31,12 +31,12 @@ describe("MCP server", () => {
     expect(json.result.instructions).toMatch(/game master/);
   });
 
-  it("lists seven read tools and eight write tools, annotated", async () => {
+  it("lists seven read tools and nine write tools, annotated", async () => {
     const db = makeDb();
     const { json } = await call(db, null, { jsonrpc: "2.0", id: 2, method: "tools/list" });
     type Hints = { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean };
     const tools = json.result.tools as Array<{ name: string; annotations?: Hints }>;
-    expect(tools).toHaveLength(15);
+    expect(tools).toHaveLength(16);
     expect(tools.map((t) => t.name).sort()).toEqual([...ATLAS_TOOL_NAMES].sort());
     const byName = new Map(tools.map((t) => [t.name, t.annotations ?? {}]));
     for (const name of ATLAS_READ_TOOLS) {
@@ -54,6 +54,12 @@ describe("MCP server", () => {
     expect(SERVER_INSTRUCTIONS).toMatch(/Never log a page they didn't read/);
     expect(SERVER_INSTRUCTIONS).toMatch(/Chart only after they say yes/);
     expect(SERVER_INSTRUCTIONS).toMatch(/never hint at or reveal the right answer/);
+  });
+
+  it("tells the game master how to host a meet and when to offer debate", () => {
+    expect(SERVER_INSTRUCTIONS).toMatch(/atlas_meet:/);
+    expect(SERVER_INSTRUCTIONS).toMatch(/the page doesn't say/);
+    expect(SERVER_INSTRUCTIONS).toMatch(/Offer it first when atlas_meet says the player is a Skeptic/);
   });
 
   it("runs a write tool end to end: the quiz question, then the graded attempt", async () => {

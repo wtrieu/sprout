@@ -48,6 +48,11 @@ const SCENARIOS: Record<string, Scenario> = {
     log(db, p, "file_case", null, { at: NOON, data: { caseId: 1, correct: true } });
     for (let c = 2; c <= 5; c += 1) log(db, p, "file_case", null, { at: NOON, data: { caseId: c, correct: true } });
   },
+  // PR-M4c: a meet alone doesn't count; a meet with a second guest does.
+  "dinner-party": (db, p, w) => {
+    log(db, p, "meet", w.all[0]!, { at: NOON, data: { via: "agent" } });
+    log(db, p, "meet", w.all[0]!, { at: NOON, data: { withNodeId: w.all[1]!, via: "agent" } });
+  },
 };
 
 const granted = (db: DB, playerId: number) =>
@@ -58,8 +63,8 @@ const granted = (db: DB, playerId: number) =>
     .all();
 
 describe("base rules", () => {
-  it("ships fifteen rules, three of them hidden, each with a recipe", () => {
-    expect(BASE_RULES).toHaveLength(15);
+  it("ships sixteen rules, three of them hidden, each with a recipe", () => {
+    expect(BASE_RULES).toHaveLength(16);
     expect(Object.keys(SCENARIOS).sort()).toEqual(BASE_RULES.map((r) => r.slug).sort());
     expect(BASE_RULES.filter((r) => r.hidden).map((r) => r.slug).sort()).toEqual([
       "comeback",
@@ -83,6 +88,14 @@ describe("base rules", () => {
     log(db, player.id, "file_case", null, { at: NOON, data: { caseId: 1, correct: true } });
     log(db, player.id, "file_case", null, { at: NOON, data: { caseId: 5, correct: false } });
     expect(checkBaseAchievements(db, player.id).map((g) => g.slug)).not.toContain("five-cases");
+  });
+
+  it("dinner-party needs a second guest", () => {
+    const db = makeDb();
+    const w = seedWorld(db);
+    const player = makePlayer(db);
+    log(db, player.id, "meet", w.all[0]!, { at: NOON, data: { via: "agent" } });
+    expect(checkBaseAchievements(db, player.id).map((g) => g.slug)).not.toContain("dinner-party");
   });
 
   for (const rule of BASE_RULES) {

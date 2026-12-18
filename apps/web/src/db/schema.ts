@@ -724,6 +724,10 @@ export const atlasNodes = sqliteTable(
     // A rare node (PR-D): drafted maps mark rares later; the engine's first
     // run backfills. Surfaced via rare_node_key items.
     rare: integer("rare", { mode: "boolean" }).notNull().default(false),
+    // PR-M4c: whether a thinker is a living person. Only `false` may be met
+    // (atlas_meet); null is unknown or unsure and refuses. Set at draft time
+    // or by `job:atlas living`; never set on non-thinkers.
+    living: integer("living", { mode: "boolean" }),
     // Set when an owner-captured seed created this node (no FK: seeds also
     // point back at nodes, and the pair would be circular).
     seedId: integer("seed_id"),

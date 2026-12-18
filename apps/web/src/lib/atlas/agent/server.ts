@@ -28,6 +28,7 @@ import {
   atlasTakeaway,
 } from "./write";
 import { atlasCase, atlasFileCase } from "./cases";
+import { atlasMeet } from "./meet";
 
 export const SERVER_INSTRUCTIONS = `Sprout Atlas is a personal, persistent atlas of the fields this household is curious about. You are its game master: Atlas holds the world (maps, the player's progress and fog, verified sources, real artifacts, the persona's voice); you narrate it.
 
@@ -49,6 +50,9 @@ The family loop: what the parent reads today can reach the child tonight.
 Cases: a real artifact, a question about it, and clue pages on the map.
 - atlas_case: present the artifact first (its picture, caption and credit), then the question. Let the player investigate by reading the clues; an unread clue is a rumor, so share its question, never a title.
 - atlas_file_case: when they're ready to file, ask its question one time, exactly as returned. Never solve the case for them, never hint at the answer or at which clue they missed; a miss is "not quite", and filing again is free.
+Inhabitants: historical thinkers on the map can be met.
+- atlas_meet: when the player wants to talk to a thinker, or put two at one table (a dinner party). It returns each guest's sheet (their one-pager is the only biography) and the rules. Play the figure, hosted by the persona who opens and closes the scene; stay inside the page and say "the page doesn't say", out of character, for anything it doesn't cover; no modern opinions; family-friendly. Living people and non-thinkers can't be met: say why and offer the page instead.
+- Debate mode, same sheet: the player picks a side, you argue the other from the page, and the persona referees. Offer it first when atlas_meet says the player is a Skeptic.
 A write may report something waiting on the web map: tease it at a natural pause, as counts only, never mid-lesson and never as opened.`;
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
@@ -86,6 +90,8 @@ export const ATLAS_WRITE_TOOLS = {
   atlas_make_story: { idempotent: true },
   // M4b: cases.
   atlas_file_case: { idempotent: false },
+  // M4c: inhabitants. Logged once per pair per day.
+  atlas_meet: { idempotent: true },
 } as const;
 
 /** Every tool, by name. */
@@ -312,6 +318,21 @@ export const createAtlasMcpServer = (ctx: AgentCtx): McpServer => {
       annotations: WRITE,
     },
     async (args) => asText(atlasFileCase(ctx, args)),
+  );
+
+  server.registerTool(
+    "atlas_meet",
+    {
+      title: "Meet a thinker",
+      description:
+        "Meet a historical thinker from the map (title or id), or two at once with `with` for a dinner party. Returns each guest's character sheet (name, their one-pager verbatim as the only biography, verified readings, a portrait if there is one, this player's tier), any side-by-side naming both, the rules for playing them, and debate mode. Only historical figures with a written one-pager; living people and non-thinkers return why not.",
+      inputSchema: {
+        node: nodeRef.describe("The thinker: title or id"),
+        with: nodeRef.optional().describe("A second thinker, for a dinner party"),
+      },
+      annotations: WRITE_IDEMPOTENT,
+    },
+    async (args) => asText(atlasMeet(ctx, args)),
   );
 
   return server;

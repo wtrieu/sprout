@@ -96,7 +96,7 @@ const solvedCases = (events: readonly EventRow[], count: number): number[] | nul
 };
 
 /**
- * Fifteen rules: counts over the log, levels off the same tier fold, three
+ * Sixteen rules: counts over the log, levels off the same tier fold, three
  * hidden habits, the family loop's first book (PR-M3), and cases (PR-M4b).
  */
 export const BASE_RULES: readonly BaseRule[] = [
@@ -285,6 +285,20 @@ export const BASE_RULES: readonly BaseRule[] = [
       protege: "Five cases! You're a real detective now. I made you a badge in my head.",
     },
     check: (ctx) => solvedCases(ctx.events, 5),
+  },
+  {
+    // M4c: two historical thinkers at one table.
+    slug: "dinner-party",
+    title: "Dinner Party",
+    hidden: false,
+    flavor: {
+      cartographer: "Two guests who never shared a century, at one table. I set the places myself and only spilled a little ink.",
+      protege: "They actually talked to each other! I didn't know who to agree with, so I agreed with both.",
+    },
+    check: (ctx) => {
+      const e = ctx.events.find((x) => x.verb === "meet" && typeof eventData(x).withNodeId === "number");
+      return e ? [e.id] : null;
+    },
   },
 ];
 
