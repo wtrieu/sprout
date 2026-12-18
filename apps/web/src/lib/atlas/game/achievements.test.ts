@@ -11,6 +11,7 @@ import {
 } from "./achievements";
 import { classDef } from "./classes";
 import { LOOT, rollLoot } from "./loot";
+import { RELICS } from "./relics";
 import { fail, makeDb, makePlayer, master, open, pass, read, seedWorld, type World } from "./testkit";
 
 const NOON = new Date(2026, 9, 14, 12, 0, 0);
@@ -172,6 +173,7 @@ describe("loot", () => {
         "style-botanical",
         "style-night",
         "style-parchment",
+        ...RELICS.map((r) => r.id),
       ].sort(),
     );
   });
@@ -179,8 +181,8 @@ describe("loot", () => {
   it("never repeats an owned cosmetic; an exhausted pool pays a respec token", () => {
     const all = LOOT.cosmetics.map((c) => c.ref);
     for (let i = 0; i < 30; i += 1) {
-      const owned = all.slice(0, 10);
-      expect(rollLoot(`2:x${i}`, owned)[0]!.ref).toBe(all[10]);
+      const owned = all.slice(0, -1);
+      expect(rollLoot(`2:x${i}`, owned)[0]!.ref).toBe(all.at(-1));
     }
     expect(rollLoot("2:full", all)[0]).toEqual({ kind: "respec_token", ref: null });
   });
