@@ -23,6 +23,22 @@
       "hex": "#262b44"
     },
     {
+      "name": "c-265c42",
+      "hex": "#265c42"
+    },
+    {
+      "name": "c-2ce8f5",
+      "hex": "#2ce8f5"
+    },
+    {
+      "name": "c-3a4466",
+      "hex": "#3a4466"
+    },
+    {
+      "name": "c-3e8948",
+      "hex": "#3e8948"
+    },
+    {
       "name": "c-5a6988",
       "hex": "#5a6988"
     },
@@ -33,6 +49,10 @@
     {
       "name": "c-8b9bb4",
       "hex": "#8b9bb4"
+    },
+    {
+      "name": "c-a22633",
+      "hex": "#a22633"
     },
     {
       "name": "c-b55088",
@@ -51,8 +71,20 @@
       "hex": "#c0cbdc"
     },
     {
+      "name": "c-e43b44",
+      "hex": "#e43b44"
+    },
+    {
       "name": "c-e4a672",
       "hex": "#e4a672"
+    },
+    {
+      "name": "c-feae34",
+      "hex": "#feae34"
+    },
+    {
+      "name": "c-fee761",
+      "hex": "#fee761"
     },
     {
       "name": "c-ffffff",
@@ -160,9 +192,9 @@
       "id": "item",
       "z": 5,
       "region": {
-        "x0": 8,
-        "y0": 4,
-        "x1": 26,
+        "x0": 0,
+        "y0": 2,
+        "x1": 27,
         "y1": 59
       },
       "keepClear": [
@@ -396,6 +428,306 @@
     {
       "id": "outfit-vest-epic",
       "slot": "outfit",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-hourglass",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-oillamp",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-scroll",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-bugnet",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-magnet",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-testtube",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-mug",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-spoon",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-baguette",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-rockhammer",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-planet",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-meteorite",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-abacus",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-setsquare",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-die",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-wrench",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-lightbulb",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-cog",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-palette",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-pencil",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-claypot",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-flute",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-handbell",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-tambourine",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-torch",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-amphora",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-woodsword",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-blueprint",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-toolbox",
+      "slot": "item",
+      "animations": [
+        "idle",
+        "celebrate"
+      ],
+      "swap": [],
+      "grantedBy": "loot"
+    },
+    {
+      "id": "relic-blocks",
+      "slot": "item",
       "animations": [
         "idle",
         "celebrate"

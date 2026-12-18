@@ -10,7 +10,9 @@
  * outside this file and items.ts needs to know what a kind does.
  */
 
-export type LootDrop = { kind: string; ref: string | null };
+import { RELICS } from "./relics";
+
+export type LootDrop ={ kind: string; ref: string | null };
 
 /** The one tuning block: cosmetic pools, functional kinds and their odds. */
 export const LOOT = {
@@ -28,6 +30,8 @@ export const LOOT = {
     { kind: "sprite_part", ref: "item-staff" },
     { kind: "sprite_part", ref: "outfit-vest-rare" },
     { kind: "sprite_part", ref: "outfit-vest-epic" },
+    // The relic catalogue (relics.ts): 30 held items, also loot parts.
+    ...RELICS.map((r) => ({ kind: "sprite_part", ref: r.id }) as const),
   ],
   /** Weights are relative: respec 2, fog reveal 2, rare key 1. */
   functional: [

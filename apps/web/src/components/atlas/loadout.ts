@@ -6,6 +6,7 @@
  */
 import { SLOT_ORDER, defaultSelection, type SlotId, type SpriteManifest } from "./sprite/manifest";
 import type { Selection } from "./sprite/compose";
+import { RELICS } from "@/lib/atlas/game/relics";
 
 export type Loadout = {
   frame?: string;
@@ -178,6 +179,7 @@ export const COSMETIC_LABELS: Record<string, string> = {
   "item-staff": "Wayfinder's staff",
   "outfit-vest-rare": "Starlit vest",
   "outfit-vest-epic": "Ember-stitch vest",
+  ...Object.fromEntries(RELICS.map((r) => [r.id, r.name])),
 };
 
 /** Friendly names for loot kinds the inventory and reveal show. */

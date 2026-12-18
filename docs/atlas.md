@@ -247,6 +247,16 @@ readings rule for pictures).
   creation now takes a `look` (body, hair, skin tone, hair color — all
   manifest-driven; swap `tones` live in the loadout JSON and are applied at
   compose time).
+  **Relics (2026-12-18).** The art repo's relic catalogue (30 small held
+  items, three per subject across ten subjects) landed as item-slot loot
+  parts `relic-<id>` with idle and celebrate frames; each layer carries its
+  own hand (gripped, beside the fist, hanging, or floating over an open
+  palm). Names and subjects live in `lib/atlas/game/relics.ts`; the loot
+  pool takes them as sprite parts, so a box is now about three times as
+  likely to hold a relic as a frame, map style or outfit piece. Maps carry
+  no subject yet, so drops ignore it: **open dev call** — tag maps with a
+  relic subject and bias a map's achievements toward its subject's relics.
+  The item region grew to x0–27, y2–59 to fit the palm relics.
   **Pending owner calls from the art side** (atlas style):
   (a) the `skin` swap ramp also tints the baked-in underclothes on both
   bodies — needs either region-scoped swaps or a reserved underclothes
@@ -841,7 +851,8 @@ contact-sheet test.
     rolls loot, logs `grant_achievement`; called after every event write and
     swept by the nightly run.
   - `loot.ts` — pools in one constants block: cosmetics (4 frames, 3 map
-    styles, the manifest's grantable sprite parts) and functional items.
+    styles, the manifest's grantable sprite parts incl. the 30 relics from
+    `relics.ts`) and functional items.
     `rollLoot(seed, owned)` is a pure seeded roll (hash of
     `playerId:slug`): one cosmetic the player does not own (pool exhausted →
     respec token) plus a 25% functional item (respec / fog-reveal /
