@@ -320,13 +320,19 @@ describe("atlas_kid_corner", () => {
     const [a, b] = kidsOf(w, 0);
     db.insert(atlasBookmarks)
       .values([
-        { nodeId: a!, childId: child.id, kidStatus: "ready", kidMd: "Kid words.", kidToday: "Ask: why do we share?", targetAgeYears: 3, createdAt: new Date("2026-12-01T00:00:00") },
+        { nodeId: a!, childId: child.id, kidStatus: "ready", kidMd: "Kid words.", kidToday: "Ask: why do we share?", targetAgeYears: 3, createdAt: new Date("2026-12-08T00:00:00") },
         { nodeId: b!, childId: child.id, kidStatus: "ready", kidMd: "Later words.", kidToday: "Later question", targetAgeYears: 12, createdAt: new Date("2026-11-01T00:00:00") },
       ])
       .run();
     const out = atlasKidCorner(ctxFor(db, p));
     expect(out.child).toEqual({ name: "Robin", age: "3y 6m", ageMonths: 42 });
-    expect("tonight" in out && out.tonight).toEqual({ from: titleOf(db, a!), question: "Ask: why do we share?" });
+    // No page read today, so tonight falls back to this week's newest kid version (PR-M3).
+    expect("tonight" in out && out.tonight).toMatchObject({
+      from: titleOf(db, a!),
+      why: "this_week",
+      sayAloud: "Kid words.",
+      tryToday: "Ask: why do we share?",
+    });
     expect("timeCapsulesDue" in out && out.timeCapsulesDue).toEqual([titleOf(db, a!)]);
     expect(atlasBriefing(ctxFor(db, p)).kidToday).toEqual({
       child: "Robin",

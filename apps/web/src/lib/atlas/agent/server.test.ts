@@ -31,12 +31,12 @@ describe("MCP server", () => {
     expect(json.result.instructions).toMatch(/game master/);
   });
 
-  it("lists six read tools and five write tools, annotated", async () => {
+  it("lists six read tools and seven write tools, annotated", async () => {
     const db = makeDb();
     const { json } = await call(db, null, { jsonrpc: "2.0", id: 2, method: "tools/list" });
     type Hints = { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean };
     const tools = json.result.tools as Array<{ name: string; annotations?: Hints }>;
-    expect(tools).toHaveLength(11);
+    expect(tools).toHaveLength(13);
     expect(tools.map((t) => t.name).sort()).toEqual([...ATLAS_TOOL_NAMES].sort());
     const byName = new Map(tools.map((t) => [t.name, t.annotations ?? {}]));
     for (const name of ATLAS_READ_TOOLS) {

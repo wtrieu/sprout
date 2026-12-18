@@ -52,6 +52,8 @@ export const KNOWN_VERBS = [
   // is "I saw this in real life", on a node or a branch node. No XP.
   "takeaway",
   "eureka",
+  // PR-M3: "Make it a story" on a saved node ({ bookmarkId, via? }). No XP.
+  "request_story",
 ] as const;
 
 /**

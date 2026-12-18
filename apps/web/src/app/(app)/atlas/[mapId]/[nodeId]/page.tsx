@@ -57,7 +57,10 @@ type Detail = {
   player: { id: number; name: string; persona: string } | null;
   progress: { tier: Tier; quiz: { passedAt: string | null; attempts: number } } | null;
   quiz: { questions: QuizQuestion[] } | null;
+  chartedBy: { chartedBy: string; chartedAt: string; noticedBy: string | null } | null;
+  notes: Note[];
 };
+type Note = { kind: "takeaway" | "eureka"; text: string; at: string; fromConversation: boolean };
 type GradeResponse = {
   correct: boolean[];
   score: number;
@@ -80,6 +83,8 @@ type Bookmark = {
   kidAgeMonths: number | null;
   kidError: string | null;
   storyTopic: string;
+  storyState: "none" | "writing" | "ready";
+  storyId: number | null;
   createdAt: string;
 };
 
@@ -223,6 +228,81 @@ function QuizBlock({
   );
 }
 
+const TAKEAWAY_MAX = 280;
+
+const monthYear = (iso: string) =>
+  new Date(iso).toLocaleDateString(undefined, { month: "short", year: "numeric" });
+
+/**
+ * "Your notes" (PR-M3): this player's takeaways and eurekas on the node, in
+ * their own words, newest first, plus a one-line box for a new takeaway. The
+ * same `takeaway` event the agent writes; the Atlas Annual prints them.
+ */
+function NotesBlock({ nodeId, notes, onSaved }: { nodeId: string; notes: Note[]; onSaved: () => void }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    const res = await fetch(`/api/atlas/nodes/${nodeId}/takeaway`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: text.trim() }),
+    }).catch(() => null);
+    setBusy(false);
+    const d = await res?.json().catch(() => null);
+    if (!res?.ok) {
+      setError(d?.error ?? "Couldn't save that.");
+      return;
+    }
+    setText("");
+    onSaved();
+  };
+
+  return (
+    <section className="space-y-3 rounded-xl border border-neutral-800 bg-neutral-900 p-5">
+      <h2 className="text-xs font-medium uppercase tracking-wide text-neutral-500">Your notes</h2>
+      {notes.length > 0 && (
+        <ul className="space-y-2">
+          {notes.map((n, i) => (
+            <li key={`${n.at}-${i}`} className="text-sm text-neutral-300">
+              <span className={n.kind === "eureka" ? "text-amber-400" : "text-neutral-500"}>
+                {n.kind === "eureka" ? "Eureka · " : ""}
+              </span>
+              <span className="whitespace-pre-wrap">{n.text}</span>
+              <span className="ml-2 text-xs text-neutral-600">
+                {new Date(n.at).toLocaleDateString()}
+                {n.fromConversation ? " · from a conversation" : ""}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value.slice(0, TAKEAWAY_MAX))}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && text.trim().length >= 3 && !busy) save();
+          }}
+          placeholder="What would you keep from this? (one line, your words)"
+          className="min-w-0 flex-1 rounded-md border border-neutral-800 bg-neutral-950 px-3 py-2 text-sm text-neutral-200 placeholder:text-neutral-600 focus:border-amber-500/60 focus:outline-none"
+        />
+        <button
+          disabled={busy || text.trim().length < 3}
+          onClick={save}
+          className="rounded-md border border-neutral-700 px-3 py-2 text-sm text-neutral-300 hover:border-amber-500/50 hover:text-amber-400 disabled:opacity-50"
+        >
+          Keep it
+        </button>
+      </div>
+      {error && <p className="text-sm text-red-400">{error}</p>}
+    </section>
+  );
+}
+
 /**
  * "Save for <child>" — a bookmark is a time capsule (node + note + optional
  * target age). Saving drafts a kid version in the background; like the rungs,
@@ -248,12 +328,13 @@ function SavePanel({ nodeId, initialOpen }: { nodeId: string; initialOpen: boole
   }, [nodeId]);
 
   const drafting = bookmark?.kidStatus === "drafting";
+  const writingBook = bookmark?.storyState === "writing";
 
   useEffect(() => {
     load();
-    const t = setInterval(load, drafting ? 5000 : 30000);
+    const t = setInterval(load, drafting ? 5000 : writingBook ? 15000 : 30000);
     return () => clearInterval(t);
-  }, [load, drafting]);
+  }, [load, drafting, writingBook]);
 
   // Blank = "now"; otherwise whole years 1–25. null result = invalid.
   const ageBody = () => {
@@ -304,6 +385,12 @@ function SavePanel({ nodeId, initialOpen }: { nodeId: string; initialOpen: boole
     if (!target) return setError("Age should be between 1 and 25, or blank for now.");
     patch({ note: note.trim(), ...target }, () => setEditing(false));
   };
+
+  const makeStory = () =>
+    bookmark &&
+    send(`/api/atlas/bookmarks/${bookmark.id}/story`, { method: "POST" }, (d) => {
+      if (d.bookmark) setBookmark(d.bookmark);
+    });
 
   const remove = () =>
     bookmark &&
@@ -432,14 +519,24 @@ function SavePanel({ nodeId, initialOpen }: { nodeId: string; initialOpen: boole
           </div>
 
           <div className="flex flex-wrap items-center gap-3 border-t border-neutral-800 pt-3">
-            {/* HOOK(atlas-story): posts storyTopicForBookmark to /api/stories/express when wired. */}
-            <button
-              disabled
-              className="rounded-md border border-neutral-800 px-3 py-1.5 text-neutral-600 opacity-60"
-            >
-              Make it a story
-            </button>
-            <span className="text-xs text-neutral-600">coming soon</span>
+            {bookmark.storyState === "ready" && bookmark.storyId != null ? (
+              <Link
+                href={`/stories/${bookmark.storyId}`}
+                className="rounded-md border border-amber-500/40 px-3 py-1.5 text-amber-400 hover:border-amber-400"
+              >
+                Read the book →
+              </Link>
+            ) : bookmark.storyState === "writing" ? (
+              <span className="text-neutral-400">Writing {name}&apos;s book… (a few minutes)</span>
+            ) : (
+              <button
+                disabled={busy}
+                onClick={makeStory}
+                className="rounded-md border border-neutral-700 px-3 py-1.5 text-neutral-300 hover:border-amber-500/50 hover:text-amber-400 disabled:opacity-50"
+              >
+                Make it a story
+              </button>
+            )}
             <button
               disabled={busy}
               onClick={remove}
@@ -602,6 +699,12 @@ function NodePageInner() {
           )}
         </div>
         <p className="mt-1 text-sm text-neutral-400">{node.blurb}</p>
+        {data.chartedBy && (
+          <p className="mt-1 text-xs text-amber-400/80">
+            {data.chartedBy.noticedBy ? `Noticed by ${data.chartedBy.noticedBy} · ` : ""}
+            Charted by {data.chartedBy.chartedBy}, {monthYear(data.chartedBy.chartedAt)}
+          </p>
+        )}
       </div>
 
       <div className="rounded-xl border border-neutral-800 bg-neutral-900">
@@ -701,6 +804,8 @@ function NodePageInner() {
           {error && <p className="text-sm text-red-400">{error}</p>}
         </div>
       </div>
+
+      {data.player && <NotesBlock nodeId={nodeId} notes={data.notes} onSaved={load} />}
 
       {data.readings.length > 0 && (
         <section className="rounded-xl border border-neutral-800 bg-neutral-900 p-5">

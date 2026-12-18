@@ -1,0 +1,1 @@
+ALTER TABLE `atlas_bookmarks` ADD `story_requested_at` integer;

@@ -283,11 +283,10 @@ export const regenerateKid = (
 };
 
 /**
- * The topic a "Make it a story" button would POST to /api/stories/express
- * (its `topic` is capped at 200 chars). The parent's own note leads: it says
- * why the idea mattered, which is what steers the book.
+ * The topic "Make it a story" sends to the express job (its `topic` is
+ * capped at 200 chars, like POST /api/stories/express). The parent's own note
+ * leads: it says why the idea mattered, which is what steers the book.
  */
-// HOOK(atlas-story)
 export const storyTopicForBookmark = (
   node: Pick<NodeRow, "title" | "blurb">,
   bookmark: Pick<BookmarkRow, "note">,
@@ -298,6 +297,49 @@ export const storyTopicForBookmark = (
   const topic = note ? `${base}${stop} Parent's note: ${note}` : base;
   return topic.length <= 200 ? topic : `${topic.slice(0, 199).trimEnd()}…`;
 };
+
+// --- "Make it a story" (PR-M3) ---------------------------------------------------
+
+/**
+ * How long a story request holds the bookmark. A run that dies leaves no
+ * story_id, and after this the button re-opens. A book (premise batch +
+ * write + judge) takes minutes, not half an hour.
+ */
+export const STORY_CLAIM_MS = 30 * 60 * 1000;
+
+export type StoryState = "none" | "writing" | "ready";
+
+export const storyStateOf = (
+  b: Pick<BookmarkRow, "storyId" | "storyRequestedAt">,
+  now = new Date(),
+): StoryState =>
+  b.storyId != null
+    ? "ready"
+    : b.storyRequestedAt && now.getTime() - b.storyRequestedAt.getTime() < STORY_CLAIM_MS
+      ? "writing"
+      : "none";
+
+/**
+ * Atomically claim a bookmark for a story: ONE conditional UPDATE, the
+ * claimKidDraft shape. It wins only while there is no book and no fresh
+ * request, so of two concurrent presses exactly one gets the row back.
+ */
+export const claimStory = (db: DB, bookmarkId: number, now = new Date()): BookmarkRow | null =>
+  db
+    .update(atlasBookmarks)
+    .set({ storyRequestedAt: now })
+    .where(
+      and(
+        eq(atlasBookmarks.id, bookmarkId),
+        isNull(atlasBookmarks.storyId),
+        or(
+          isNull(atlasBookmarks.storyRequestedAt),
+          lt(atlasBookmarks.storyRequestedAt, new Date(now.getTime() - STORY_CLAIM_MS)),
+        ),
+      ),
+    )
+    .returning()
+    .get() ?? null;
 
 // --- the read shape the bookmark routes and pages share ----------------------------
 
@@ -315,6 +357,9 @@ export type BookmarkView = {
   kidAgeMonths: number | null;
   kidError: string | null;
   storyTopic: string;
+  /** PR-M3: none → writing (a fresh claim) → ready (the book exists). */
+  storyState: StoryState;
+  storyId: number | null;
   createdAt: Date;
 };
 
@@ -349,6 +394,8 @@ export const listBookmarkViews = (
     kidAgeMonths: b.kidAgeMonths,
     kidError: b.kidError,
     storyTopic: storyTopicForBookmark(node, b),
+    storyState: storyStateOf(b),
+    storyId: b.storyId,
     createdAt: b.createdAt,
   }));
 };

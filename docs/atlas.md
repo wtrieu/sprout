@@ -1280,7 +1280,41 @@ Not in M3–M5 (still the pillars, still unscheduled): lenses and vibe doors,
 seasons and episodes, timed events, on-this-day hooks, gifting between
 players.
 
-### PR-M3 — the family loop, parent → toddler (spec 2026-12-14)
+### PR-M3 — the family loop, parent → toddler (spec 2026-12-14, built)
+
+**As built (branch `claude/atlas-m3`).** Built to the spec below, with
+these deviations:
+
+- **Nonfiction flag:** the express job takes `--nonfiction`, not `--lane
+  nonfiction`. The stories engine has several nonfiction lanes, so the
+  flag adds a pin to the parent's request and keeps only
+  nonfiction-lane candidates.
+- **Rungs for a child's find:** the engine job writes the one-pager and
+  then the eli10, not the eli10 first. An eli10 is written from its
+  one-pager (PR-E).
+- **"Your notes":** a section under the page card on every tab, not only
+  under the quiz.
+- **`first-bedtime-book`** is earned at the request (`request_story`),
+  because the book itself logs no event.
+- **"Noticed by the child" from the web** needs a character, because it
+  lives in the `add_seed` event. Without one the seed is a plain capture.
+  The agent refuses `forChild` when there is no child profile.
+- **The kid corner's `tonight` changed shape.** It is now `{ from, why:
+  read_today | this_week, sayAloud, tryToday, url, book? }`, or `{ from,
+  suggest: "save_for_child", url }`. The kid corner also gains `finds`.
+
+Checked end to end with `next build` + `next start` in a scratch worktree
+against a migrated copy of the prod DB:
+
+- 13 tools are listed;
+- a web takeaway, then the same words from the agent, is saved once;
+- notes and charted-by show in the node payload;
+- both child captures carry `forChildId`;
+- `atlas_make_story` answers `not_saved`;
+- the pages load.
+
+Save and Make it a story were not called live, because both spawn real
+`claude` jobs. Unit tests cover them (`family.test.ts`).
 
 Pillars: **D** (a family's curiosity), with **C** (takeaways feed the
 Annual) and **E** (tonight's story). The goal is that something the parent

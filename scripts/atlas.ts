@@ -43,10 +43,24 @@ const has = (name: string): boolean => args.includes(`--${name}`);
 // Seed placement is best-effort: a hiccup there must not sink a map draft or
 // the weekly note, so the seed just stays pending for the next run.
 const placeSeeds = async (mapId: number): Promise<void> => {
+  let attached: Awaited<ReturnType<typeof placePendingSeeds>>["attached"] = [];
   try {
-    await placePendingSeeds(db, mapId, { log: (msg) => console.log(msg) });
+    ({ attached } = await placePendingSeeds(db, mapId, { log: (msg) => console.log(msg) }));
   } catch (err) {
     console.error(`seed placement failed: ${err instanceof Error ? err.message : err}`);
+  }
+  // A child's find (PR-M3) is for showing to a toddler: write its pages now,
+  // the one-pager (an eli10 is written from it) and then the eli10, so the
+  // kid-sized version is waiting in the morning. Best effort, like placement.
+  for (const { nodeId } of attached.filter((a) => a.forChild)) {
+    for (const level of ["onepager", "eli10"] as const) {
+      try {
+        await ensureRung(db, nodeId, level);
+      } catch (err) {
+        console.error(`child find #${nodeId}: ${level} failed: ${err instanceof Error ? err.message : err}`);
+        break;
+      }
+    }
   }
 };
 

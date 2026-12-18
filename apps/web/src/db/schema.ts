@@ -915,9 +915,14 @@ export const atlasBookmarks = sqliteTable(
     // Stamped when a kid draft claims the row (kidStatus -> drafting); the
     // reaper fails drafts older than the deadline, like atlas_rungs.started_at.
     kidStartedAt: integer("kid_started_at", { mode: "timestamp" }),
-    // HOOK(atlas-story): set when a later "Make it a story" button commissions
-    // a nonfiction book from this bookmark. Unused until then.
+    // The nonfiction book "Make it a story" commissioned from this bookmark
+    // (PR-M3): written by scripts/express-story.ts --bookmark once the story
+    // row exists.
     storyId: integer("story_id").references(() => stories.id),
+    // PR-M3: the "Make it a story" claim. Stamped by the one request that
+    // spawns the express job; a stamp older than STORY_CLAIM_MS with no
+    // story_id means the run died, and the button re-opens.
+    storyRequestedAt: integer("story_requested_at", { mode: "timestamp" }),
     createdAt: integer("created_at", { mode: "timestamp" })
       .notNull()
       .$defaultFn(() => new Date()),

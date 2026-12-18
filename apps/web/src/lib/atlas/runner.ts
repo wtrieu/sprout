@@ -40,6 +40,21 @@ export const spawnAtlasJob = (args: string[]): void => {
   child.unref();
 };
 
+/**
+ * Spawn the stories express job (PR-M3 "Make it a story"), detached exactly
+ * as POST /api/stories/express does: a book takes minutes and must survive
+ * the request.
+ */
+export const spawnExpressStory = (args: string[]): void => {
+  const child = spawn("pnpm", ["run", "job:express-story", ...args], {
+    cwd: process.cwd(),
+    detached: true,
+    stdio: ["ignore", "ignore", "ignore"],
+    env: process.env,
+  });
+  child.unref();
+};
+
 /** Spawn the weekly frontier note (the manual "send this week's note" button). */
 export const spawnFrontierNote = (force = false): void =>
   spawnAtlasJob(["note", ...(force ? ["--force"] : [])]);
