@@ -7,6 +7,7 @@
  *   pnpm --filter web run job:atlas draft-map --map <id>
  *   pnpm --filter web run job:atlas rung --node <id> --level <eli10|onepager|deepdive> [--force]
  *   pnpm --filter web run job:atlas preload --map <id> [--shard k --shards n]
+ *   pnpm --filter web run job:atlas images (--map <id> | --all) [--force] [--shard k --shards n]
  *   pnpm --filter web run job:atlas prefetch --node <id>
  *   pnpm --filter web run job:atlas engine [--player <id>] [--window-days <n>]
  *   pnpm --filter web run job:atlas note [--force]
@@ -19,13 +20,13 @@
 import "./env";
 import { eq } from "drizzle-orm";
 import { db } from "../apps/web/src/db/client";
-import { atlasNodes } from "../apps/web/src/db/schema";
+import { atlasMaps, atlasNodes } from "../apps/web/src/db/schema";
 import { assignDisciplines } from "../apps/web/src/lib/atlas/disciplines";
 import { runDraftMapJob } from "../apps/web/src/lib/atlas/draftMap";
 import { draftMapGreetings, mapsMissingGreetings } from "../apps/web/src/lib/atlas/greetings";
 import { activeMapId, runWeeklyFrontier } from "../apps/web/src/lib/atlas/frontier";
 import { generateKidVersion } from "../apps/web/src/lib/atlas/kid";
-import { maybeNotifyMapReady, preloadMap } from "../apps/web/src/lib/atlas/preload";
+import { backfillImages, imageCoverage, maybeNotifyMapReady, preloadMap } from "../apps/web/src/lib/atlas/preload";
 import { prefetchFromNode } from "../apps/web/src/lib/atlas/prefetch";
 import { runEngine } from "../apps/web/src/lib/atlas/game/engine";
 import { ensureRung, isRungLevel } from "../apps/web/src/lib/atlas/rungs";
@@ -71,6 +72,7 @@ const usage = (): never => {
       "  job:atlas draft-map --map <id>",
       "  job:atlas rung --node <id> --level <eli10|onepager|deepdive> [--force]",
       "  job:atlas preload --map <id> [--shard <k> --shards <n>]",
+      "  job:atlas images (--map <id> | --all) [--force] [--shard <k> --shards <n>]",
       "  job:atlas prefetch --node <id>",
       "  job:atlas disciplines --map <id> [--force]",
       "  job:atlas engine [--player <id>] [--window-days <n>]",
@@ -116,6 +118,30 @@ const main = async (): Promise<number> => {
       console.log(`atlas preload #${mapId} shard ${shard}/${shards} starting ${startedAt}`);
       const res = await preloadMap(db, mapId, { shard, shards });
       return res.failed > 0 ? 2 : 0;
+    }
+    case "images": {
+      // M4a: one images-only call per ready one-pager with no verified image.
+      // Run shards side by side (--shard k --shards n) to go faster.
+      const all = has("all");
+      const mapId = Number(flag("map"));
+      if (all === Number.isInteger(mapId)) usage();
+      const shard = Number(flag("shard") ?? 0);
+      const shards = Number(flag("shards") ?? 1);
+      const mapIds = all
+        ? db.select({ id: atlasMaps.id }).from(atlasMaps).where(eq(atlasMaps.status, "ready")).all().map((m) => m.id)
+        : [mapId];
+      console.log(`atlas images ${all ? "--all" : `#${mapId}`} shard ${shard}/${shards} starting ${startedAt}`);
+      let failed = 0;
+      for (const id of mapIds) {
+        const before = imageCoverage(db, id);
+        const res = await backfillImages(db, id, { shard, shards, force: has("force") });
+        const after = imageCoverage(db, id);
+        failed += res.failed;
+        console.log(
+          `map #${id}: ${before.withImage}/${before.ready} → ${after.withImage}/${after.ready} pages with an image (asked ${res.asked}: ${res.verified} verified, ${res.rejected} rejected, ${res.failed} failed; ${res.skipped} skipped after an earlier rejection)`,
+        );
+      }
+      return failed > 0 ? 2 : 0;
     }
     case "prefetch": {
       // Likely-next prefetch: on a node visit, draft the missing eli10 +

@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import * as schema from "../../db/schema";
 import type { DB } from "../../db/client";
 import { atlasModels, type AtlasLlm } from "./llm";
-import { preloadMap, suggestedStarts } from "./preload";
+import { backfillImages, imageCoverage, preloadMap, suggestedStarts } from "./preload";
 import type { QuizQuestion } from "./rungs";
 import type { FetchLike } from "./verify";
 import type { Visual } from "./visuals";
@@ -574,5 +574,140 @@ describe("preloadMap", () => {
     const starts = suggestedStarts(fresh, (id) => `hook-${id}`);
     expect(starts.map((s) => s.title)).toEqual(["Heraclitus", "Stoicism"]);
     expect(starts[0].hook).toBe(`hook-${nodes[2].id}`);
+  });
+});
+
+/** Commons answers: one file found for any search, with good metadata. */
+const commonsFetch: FetchLike = async (url) => {
+  if (url.includes("list=search")) {
+    return new Response(JSON.stringify({ query: { search: [{ title: "File:Thales bust.jpg" }] } }), {
+      status: 200,
+    });
+  }
+  if (url.includes("prop=imageinfo")) {
+    return new Response(
+      JSON.stringify({
+        query: {
+          pages: [
+            {
+              imageinfo: [
+                {
+                  url: "https://upload.wikimedia.org/thales.jpg",
+                  descriptionurl: "https://commons.wikimedia.org/wiki/File:Thales.jpg",
+                  thumburl: "https://upload.wikimedia.org/thumb/thales-640.jpg",
+                  width: 2000,
+                  height: 1500,
+                  extmetadata: { Artist: { value: "Unknown" }, LicenseShortName: { value: "Public domain" } },
+                },
+              ],
+            },
+          ],
+        },
+      }),
+      { status: 200 },
+    );
+  }
+  return new Response("nope", { status: 404 });
+};
+const noCommons: FetchLike = async () => new Response("nope", { status: 404 });
+
+const imagesLlm =
+  (asked: string[], afterHeading: string | null = "The move"): AtlasLlm =>
+  (prompt, zschema) => {
+    if (!prompt.includes("It has no picture yet")) throw new Error(`unexpected prompt: ${prompt.slice(0, 80)}`);
+    const title = nodeTitle(prompt);
+    asked.push(title);
+    return zschema.parse({
+      images: [
+        {
+          slug: "bust",
+          query: `${title} bust`,
+          caption: `A bust of ${title}.`,
+          after_heading: afterHeading,
+        },
+      ],
+    });
+  };
+
+const imagesOf = (db: DB, nodeId: number) =>
+  db.select().from(schema.atlasImages).where(eq(schema.atlasImages.nodeId, nodeId)).all();
+
+describe("backfillImages", () => {
+  it("asks only image-less ready pages, places verified markers, and never touches visuals_json", async () => {
+    const db = makeDb();
+    const { map, nodes } = seed(db);
+    readyOnepagers(db, nodes.slice(0, 5));
+    // Heraclitus already has a verified picture; Epicureanism has no ready page.
+    db.insert(schema.atlasImages)
+      .values({
+        nodeId: nodes[2].id,
+        slug: "fire",
+        query: "fire",
+        status: "verified",
+        fileTitle: "File:Fire.jpg",
+        proposedBy: "onepager",
+      })
+      .run();
+    // A null visuals_json stays null: that is the visuals backfill's to ask.
+    db.update(schema.atlasRungs)
+      .set({ visualsJson: null })
+      .where(eq(schema.atlasRungs.nodeId, nodes[0].id))
+      .run();
+
+    expect(imageCoverage(db, map.id)).toEqual({ ready: 5, withImage: 1 });
+    const asked: string[] = [];
+    const res = await backfillImages(db, map.id, { llm: imagesLlm(asked), fetchImpl: commonsFetch, log: quiet });
+    expect(asked.sort()).toEqual(["The Hellenistic schools", "The Presocratics", "Stoicism", "Thales"].sort());
+    expect(res).toMatchObject({ asked: 4, verified: 4, rejected: 0, failed: 0 });
+    expect(imageCoverage(db, map.id)).toEqual({ ready: 5, withImage: 5 });
+
+    const rows = onepagerRows(db);
+    const thales = rows.find((r) => r.nodeId === nodes[1].id)!;
+    expect(thales.bodyMd).toContain("### The move\n\n[[image:bust]]");
+    expect(thales.visualsJson).toBe("[]");
+    expect(rows.find((r) => r.nodeId === nodes[0].id)!.visualsJson).toBeNull();
+    expect(imagesOf(db, nodes[1].id)[0]).toMatchObject({ status: "verified", proposedBy: "backfill" });
+
+    // Every node has a picture now: a second run asks nothing.
+    const again: string[] = [];
+    await backfillImages(db, map.id, { llm: imagesLlm(again), fetchImpl: commonsFetch, log: quiet });
+    expect(again).toEqual([]);
+  });
+
+  it("leaves the body alone on a rejection, then skips that node unless forced", async () => {
+    const db = makeDb();
+    const { map, nodes } = seed(db);
+    readyOnepagers(db, [nodes[1]]);
+    const asked: string[] = [];
+    const res = await backfillImages(db, map.id, { llm: imagesLlm(asked), fetchImpl: noCommons, log: quiet });
+    expect(res).toMatchObject({ asked: 1, verified: 0, rejected: 1 });
+    expect(onepagerRows(db)[0].bodyMd).toBe(ONEPAGER);
+    expect(imagesOf(db, nodes[1].id)[0]).toMatchObject({ status: "rejected", proposedBy: "backfill" });
+
+    const second: string[] = [];
+    const skipped = await backfillImages(db, map.id, { llm: imagesLlm(second), fetchImpl: noCommons, log: quiet });
+    expect(second).toEqual([]);
+    expect(skipped.skipped).toBe(1);
+
+    const forced: string[] = [];
+    await backfillImages(db, map.id, {
+      llm: imagesLlm(forced, null),
+      fetchImpl: commonsFetch,
+      force: true,
+      log: quiet,
+    });
+    expect(forced).toEqual(["Thales"]);
+    expect(onepagerRows(db)[0].bodyMd?.endsWith("[[image:bust]]")).toBe(true);
+  });
+
+  it("shards partition the nodes", async () => {
+    const db = makeDb();
+    const { map, nodes } = seed(db);
+    readyOnepagers(db, nodes);
+    const asked: string[] = [];
+    for (const shard of [0, 1]) {
+      await backfillImages(db, map.id, { shard, shards: 2, llm: imagesLlm(asked), fetchImpl: commonsFetch, log: quiet });
+    }
+    expect(asked.sort()).toEqual(nodes.map((n) => n.title).sort());
   });
 });

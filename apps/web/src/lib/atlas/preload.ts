@@ -20,7 +20,7 @@
  */
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import type { DB } from "../../db/client";
-import { atlasMaps, atlasNodes, atlasRungs } from "../../db/schema";
+import { atlasImages, atlasMaps, atlasNodes, atlasRungs } from "../../db/schema";
 import { sendEmail } from "../email";
 import { renderMapReadyEmail, type MapReadyStart } from "./email";
 import { atlasModels, cliLlm, type AtlasLlm } from "./llm";
@@ -32,11 +32,21 @@ import {
   loadNodeContext,
   rungFor,
   validateQuiz,
+  verifiedImagesFor,
   verifyAndStoreImages,
 } from "./rungs";
 import { RUNG_STALE_MS, isStale } from "./runner";
 import type { FetchLike } from "./verify";
-import { VisualsBackfillSchema, buildVisualsPrompt, insertMarkers, validateVisuals } from "./visuals";
+import type { VerifyImageOptions } from "./verifyImages";
+import {
+  ImagesBackfillSchema,
+  VisualsBackfillSchema,
+  bodyMarkers,
+  buildImagesPrompt,
+  buildVisualsPrompt,
+  insertMarkers,
+  validateVisuals,
+} from "./visuals";
 
 export type SendEmailFn = (input: {
   subject: string;
@@ -347,4 +357,126 @@ export const preloadMap = async (
     `preload shard ${shard}/${shards} done: ${drafted} drafted, ${skipped} skipped, ${failed} failed, ${quizzes} quizzes backfilled, ${visualsBackfilled} visuals backfilled${notified ? ", email sent" : ""}`,
   );
   return { drafted, skipped, failed, quizzes, visuals: visualsBackfilled, notified };
+};
+
+export type ImageCoverage = { ready: number; withImage: number };
+
+/** Of this map's ready one-pagers, how many nodes have a verified image. */
+export const imageCoverage = (db: DB, mapId: number): ImageCoverage => {
+  const ready = db
+    .select({ nodeId: atlasRungs.nodeId })
+    .from(atlasRungs)
+    .innerJoin(atlasNodes, eq(atlasNodes.id, atlasRungs.nodeId))
+    .where(and(eq(atlasNodes.mapId, mapId), eq(atlasRungs.level, "onepager"), eq(atlasRungs.status, "ready")))
+    .all()
+    .map((r) => r.nodeId);
+  const withImage = ready.length
+    ? new Set(
+        db
+          .select({ nodeId: atlasImages.nodeId })
+          .from(atlasImages)
+          .where(and(inArray(atlasImages.nodeId, ready), eq(atlasImages.status, "verified")))
+          .all()
+          .map((r) => r.nodeId),
+      ).size
+    : 0;
+  return { ready: ready.length, withImage };
+};
+
+export type ImageBackfillDeps = Pick<PreloadDeps, "shard" | "shards" | "llm" | "fetchImpl" | "log"> & {
+  /** Re-ask nodes whose earlier backfill proposal was rejected. */
+  force?: boolean;
+  verifyImageOptions?: VerifyImageOptions;
+};
+
+export type ImageBackfillResult = {
+  asked: number;
+  verified: number;
+  rejected: number;
+  skipped: number;
+  failed: number;
+};
+
+/**
+ * M4a: one images-only call per ready one-pager whose node has no verified
+ * image, verified against Commons like every other image. A verified image
+ * gets its [[image:slug]] marker inserted under the heading the model chose;
+ * a rejected one leaves the body alone. visuals_json is never read or
+ * written: "[]" there means "no visuals wanted", not "no image".
+ *
+ * A node with a rejected `backfill` proposal is skipped unless `force`, so a
+ * subject Commons can't match isn't asked about forever.
+ */
+export const backfillImages = async (
+  db: DB,
+  mapId: number,
+  deps: ImageBackfillDeps = {},
+): Promise<ImageBackfillResult> => {
+  const log = deps.log ?? console.log;
+  const shards = deps.shards ?? 1;
+  const shard = deps.shard ?? 0;
+  if (!Number.isInteger(shards) || shards < 1 || !Number.isInteger(shard) || shard < 0 || shard >= shards) {
+    throw new Error(`bad shard arithmetic: shard ${shard} of ${shards}`);
+  }
+  const llm = deps.llm ?? cliLlm;
+  const fetchImpl: FetchLike = deps.fetchImpl ?? ((url, init) => fetch(url, init));
+  const model = atlasModels().onepager;
+  const nodes = db
+    .select()
+    .from(atlasNodes)
+    .where(eq(atlasNodes.mapId, mapId))
+    .orderBy(asc(atlasNodes.id))
+    .all()
+    .filter((n) => n.id % shards === shard);
+
+  const result: ImageBackfillResult = { asked: 0, verified: 0, rejected: 0, skipped: 0, failed: 0 };
+  for (const node of nodes) {
+    const rung = rungFor(db, node.id, "onepager");
+    if (rung?.status !== "ready" || !rung.bodyMd) continue;
+    if (verifiedImagesFor(db, node.id).length > 0) continue;
+    const triedBefore = db
+      .select({ id: atlasImages.id })
+      .from(atlasImages)
+      .where(
+        and(
+          eq(atlasImages.nodeId, node.id),
+          eq(atlasImages.status, "rejected"),
+          eq(atlasImages.proposedBy, "backfill"),
+        ),
+      )
+      .get();
+    if (triedBefore && !deps.force) {
+      result.skipped += 1;
+      continue;
+    }
+    const ctx = loadNodeContext(db, node.id);
+    if (!ctx) continue;
+    result.asked += 1;
+    try {
+      const { images } = llm(
+        buildImagesPrompt({ context: contextBlock(ctx), bodyMd: rung.bodyMd }),
+        ImagesBackfillSchema,
+        { model, label: "images backfill" },
+      );
+      const counts = await verifyAndStoreImages(db, node.id, "backfill", images, fetchImpl, deps.verifyImageOptions);
+      result.verified += counts.verified;
+      result.rejected += counts.rejected;
+      const verifiedSlugs = new Set(verifiedImagesFor(db, node.id).map((i) => i.slug));
+      const placed = new Set(bodyMarkers(rung.bodyMd).filter((m) => m.type === "image").map((m) => m.slug));
+      const placements = images
+        .filter((p) => verifiedSlugs.has(p.slug) && !placed.has(p.slug))
+        .map((p) => ({ type: "image" as const, slug: p.slug, afterHeading: p.after_heading ?? null }));
+      if (placements.length > 0) {
+        db.update(atlasRungs)
+          .set({ bodyMd: insertMarkers(rung.bodyMd, placements) })
+          .where(eq(atlasRungs.id, rung.id))
+          .run();
+      }
+      log(`node #${node.id} "${node.title}": ${counts.verified} verified, ${counts.rejected} rejected`);
+    } catch (err) {
+      result.failed += 1;
+      log(`images backfill for node #${node.id} failed (${err instanceof Error ? err.message : err})`);
+    }
+  }
+  return result;
 };
