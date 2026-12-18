@@ -171,8 +171,10 @@ deterministic and leaves the last run's state for Waylan to inspect.
    of the PR), placed before the 404 catch-all:
    `hostname: sprout-staging.jetfoundry.io → http://localhost:3110`. Then
    restart `com.sprout.cloudflared`.
-3. **Login method:** in Zero Trust → Settings → Authentication, make sure
-   **One-time PIN** is enabled.
+3. **Login method:** in Zero Trust → Integrations → Identity providers,
+   check that **One-time PIN** is listed. If it isn't, choose Add new
+   identity provider → One-time PIN. (Older dashboards had this under
+   Settings → Authentication.)
 4. **New Access application** `sprout-staging`:
    - Self-hosted, domain `sprout-staging.jetfoundry.io`.
    - Login methods: One-time PIN, plus Google for Waylan.
