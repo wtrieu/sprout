@@ -259,7 +259,7 @@ export const buildFixture = (opts: {
   const out = path.resolve(opts.outPath);
   const prod = path.resolve(opts.prodPath);
   if (out === prod) throw new Error("the fixture path is the prod DB path");
-  if (!fs.existsSync(prod)) throw new Error(`no prod DB at ${prod}`);
+  if (!fs.existsSync(prod)) throw new Error(`no prod DB at ${prod} (pass --prod <path to the prod sprout.db>)`);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   const tmp = `${out}.building`;
   for (const f of [tmp, `${tmp}-journal`]) fs.rmSync(f, { force: true });
