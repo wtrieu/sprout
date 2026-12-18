@@ -80,9 +80,24 @@ const readsAtHour = (inWindow: (hour: number) => boolean) => (ctx: RuleContext) 
   return hits.length >= 3 ? hits.slice(0, 3).map((e) => e.id) : null;
 };
 
+/** The first correct filing of `count` distinct cases. */
+const solvedCases = (events: readonly EventRow[], count: number): number[] | null => {
+  const seen = new Set<unknown>();
+  const out: number[] = [];
+  for (const e of events) {
+    if (e.verb !== "file_case") continue;
+    const d = eventData(e);
+    if (d.correct !== true || seen.has(d.caseId)) continue;
+    seen.add(d.caseId);
+    out.push(e.id);
+    if (out.length === count) return out;
+  }
+  return null;
+};
+
 /**
- * Thirteen rules: counts over the log, levels off the same tier fold, three
- * hidden habits, and the family loop's first book (PR-M3).
+ * Fifteen rules: counts over the log, levels off the same tier fold, three
+ * hidden habits, the family loop's first book (PR-M3), and cases (PR-M4b).
  */
 export const BASE_RULES: readonly BaseRule[] = [
   {
@@ -249,6 +264,27 @@ export const BASE_RULES: readonly BaseRule[] = [
       protege: "Something you taught me is turning into a bedtime book! Can I hold the pages?",
     },
     check: (ctx) => firstOf(ctx.events, "request_story"),
+  },
+  {
+    // PR-M4b: cases. Earned by correct filings of distinct cases.
+    slug: "first-case",
+    title: "Case Closed",
+    hidden: false,
+    flavor: {
+      cartographer: "One artifact, a handful of pages, and you put them together. I have filed your report with some ceremony.",
+      protege: "You solved it! You looked at the clues and you just KNEW. Can we do another?",
+    },
+    check: (ctx) => solvedCases(ctx.events, 1),
+  },
+  {
+    slug: "five-cases",
+    title: "The Detective's Shelf",
+    hidden: false,
+    flavor: {
+      cartographer: "Five cases closed. I am clearing a shelf for the files, and I do not clear shelves lightly.",
+      protege: "Five cases! You're a real detective now. I made you a badge in my head.",
+    },
+    check: (ctx) => solvedCases(ctx.events, 5),
   },
 ];
 

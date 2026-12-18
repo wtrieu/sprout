@@ -71,6 +71,19 @@ const Saved = () => (
   </span>
 );
 
+type CaseMarker = { caseId: number; nodeId: number; filed: boolean };
+
+/** Marks the node a case's artifact comes from (M4b). */
+const CaseMark = ({ marker, link }: { marker: CaseMarker; link?: string }) => {
+  const label = marker.filed ? "A case you've closed" : "An open case";
+  const icon = (
+    <span aria-label={label} title={label} className={`text-xs ${marker.filed ? "opacity-50" : ""}`}>
+      🔎
+    </span>
+  );
+  return link ? <Link href={link}>{icon}</Link> : icon;
+};
+
 /** A rare node shows through the fog as a faint glint. */
 const Glint = () => (
   <span aria-label="something rare" title="Something rare glints here" className="text-amber-300/80">
@@ -138,6 +151,7 @@ export default function AtlasMapPage() {
   const [reveal, setReveal] = useState<Pending | null>(null);
   const [offerError, setOfferError] = useState<string | null>(null);
   const [bookmarked, setBookmarked] = useState<Set<number>>(new Set());
+  const [caseMarkers, setCaseMarkers] = useState<CaseMarker[]>([]);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/atlas/maps/${mapId}`);
@@ -156,6 +170,7 @@ export default function AtlasMapPage() {
     setPending(d.pending ?? null);
     setNextGate(d.nextGate ?? null);
     setBookmarked(new Set<number>((d as { bookmarkedNodeIds?: number[] }).bookmarkedNodeIds ?? []));
+    setCaseMarkers((d as { caseMarkers?: CaseMarker[] }).caseMarkers ?? []);
   }, [mapId]);
 
   // Both the eli10 and the one-pager are preloaded as soon as the map
@@ -163,6 +178,8 @@ export default function AtlasMapPage() {
   // on-demand). A node whose one-pager failed is settled — no eli10 can be
   // written from it — so a failed rung shows the button, not "Preparing"
   // (and not the fast poll) forever.
+  const casesOn = (nodeId: number) => caseMarkers.filter((m) => m.nodeId === nodeId);
+
   const pages = pageState(nodes);
   const { pagesReady, pagesDrafting, pagesMissing } = pages;
   const preparing = map?.status === "ready" && (pagesMissing || pagesDrafting);
@@ -324,6 +341,15 @@ export default function AtlasMapPage() {
             {visited}/{nodes.length} visited
             {progress && <> · {masteredCount} mastered</>}
             {!progress && <> · amber dots are places you&apos;ve been</>}
+            {caseMarkers.length > 0 && (
+              <>
+                {" · "}
+                <Link href={`/atlas/${map.id}/cases`} className="text-amber-400/90 hover:underline">
+                  🔎 {caseMarkers.filter((c) => !c.filed).length} open case
+                  {caseMarkers.filter((c) => !c.filed).length === 1 ? "" : "s"}
+                </Link>
+              </>
+            )}
           </p>
         )}
         {preparing && (
@@ -432,6 +458,11 @@ export default function AtlasMapPage() {
                           ) : (
                             n.title
                           )}
+                          {casesOn(n.id).map((m) => (
+                            <span key={m.caseId} className="ml-1">
+                              <CaseMark marker={m} />
+                            </span>
+                          ))}
                         </div>
                         <div className="mt-2 flex items-center justify-between">
                           {progress ? (
@@ -479,6 +510,9 @@ export default function AtlasMapPage() {
                         {b.title}
                       </Link>
                       {bookmarked.has(b.id) && <Saved />}
+                      {casesOn(b.id).map((m) => (
+                        <CaseMark key={m.caseId} marker={m} link={`/atlas/${map.id}/cases/${m.caseId}`} />
+                      ))}
                       {lvl && (
                         <span
                           className="text-xs text-amber-400/90"
@@ -528,6 +562,9 @@ export default function AtlasMapPage() {
                                 {fog ? "? — somewhere unexplored" : c.title}
                               </Link>
                               {bookmarked.has(c.id) && <Saved />}
+                              {casesOn(c.id).map((m) => (
+                                <CaseMark key={m.caseId} marker={m} link={`/atlas/${map.id}/cases/${m.caseId}`} />
+                              ))}
                               {fog && c.rare && <Glint />}
                               {!fog && (
                                 <span className="text-[10px] uppercase tracking-wide text-neutral-600">

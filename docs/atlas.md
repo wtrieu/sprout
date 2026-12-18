@@ -1448,6 +1448,14 @@ week; clues call back to old pages). Three PRs, in this order.
 
 #### M4a — image backfill (learning-engine; prerequisite)
 
+**As built (branch `claude/atlas-m4a`, owner decision 2026-12-18).** Node
+pages draw images only at `[[image:slug]]` markers, so the backfill inserts
+a marker under the model's chosen heading, for verified images only (body_md
+changes; visuals_json never does). A rejected image leaves the page alone.
+The images call asks for exactly one image. Sharding is `--shard k --shards
+n` by hand; there is no spawner. The old visuals backfill also stores its
+rejections as `backfill`, so those nodes are skipped too (`--force` re-asks).
+
 - `job:atlas images (--map <id> | --all) [--force]` → `backfillImages`
   in `preload.ts`. For every node with a ready one-pager and **no
   verified image**, one images-only call (the one-pager as source, the
@@ -1461,6 +1469,28 @@ week; clues call back to old pages). Three PRs, in this order.
   records the prod numbers. No UI change: images already render.
 
 #### M4b — cases (atlas-core for the schema, learning-engine for drafting)
+
+**As built (branch `claude/atlas-m4b`, stacked on M4a; owner decisions
+2026-12-18).**
+- **Two calls before the judge:** a pick call (`models.onepager`) chooses
+  clue ids from `{ id, title, blurb }` and code checks them (one repair, then
+  `failed`); the writer then gets only the chosen one-pagers verbatim.
+  Mechanical problems (reveal over 200 words, links, headings, duplicate
+  choices) and a judge "revise" share the one revision.
+- **Active player** = the player with the newest event (else the first
+  player). "Unread" and "read ≥ 30 days ago" use that player's latest
+  `read_rung` per node; the 30-day rule is enforced whenever a candidate
+  qualifies.
+- **Candidates:** siblings, then children, then the rest of the branch,
+  capped at 12; the artifact's own node is never a clue. An image used by
+  any case, failed included, is never reused.
+- **Cadence:** `runWeeklyFrontier` drafts after the page's rungs are
+  ready; "unfiled" means no player has filed it correctly. The email teases
+  the newest unfiled case (new or not).
+- **Files:** migration 0021, `lib/atlas/cases.ts`, `fileCase` in
+  `actions.ts`, `agent/cases.ts`, `/api/atlas/cases/[id]` (+`/file`),
+  `/api/atlas/maps/[id]/cases`, `caseMarkers` on the map payload, pages
+  under `/atlas/[mapId]/cases`.
 
 A case is **one real artifact, one question about it, 2–4 clue pages
 already on the map, and a filing**. The evidence is real (a verified

@@ -27,6 +27,7 @@ import {
   atlasSaveForChild,
   atlasTakeaway,
 } from "./write";
+import { atlasCase, atlasFileCase } from "./cases";
 
 export const SERVER_INSTRUCTIONS = `Sprout Atlas is a personal, persistent atlas of the fields this household is curious about. You are its game master: Atlas holds the world (maps, the player's progress and fog, verified sources, real artifacts, the persona's voice); you narrate it.
 
@@ -44,6 +45,10 @@ The family loop: what the parent reads today can reach the child tonight.
 - atlas_save_for_child: when a page would be good for the child, offer to save it (ask first). A version at the child's age is written in about a minute.
 - atlas_make_story: only when the parent asks for a book from a saved page. It is a true picture book, written in a few minutes; never wait for it.
 - At the end of an evening session, check atlas_kid_corner's tonight: offer its words to say aloud and its thing to try, or offer to save today's page when it suggests that. Read the kid version as written; never invent one.
+
+Cases: a real artifact, a question about it, and clue pages on the map.
+- atlas_case: present the artifact first (its picture, caption and credit), then the question. Let the player investigate by reading the clues; an unread clue is a rumor, so share its question, never a title.
+- atlas_file_case: when they're ready to file, ask its question one time, exactly as returned. Never solve the case for them, never hint at the answer or at which clue they missed; a miss is "not quite", and filing again is free.
 A write may report something waiting on the web map: tease it at a natural pause, as counts only, never mid-lesson and never as opened.`;
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
@@ -57,7 +62,7 @@ const asText = (value: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }],
 });
 
-/** The six PR-M1 read tools. */
+/** The six PR-M1 read tools, and M4b's cases. */
 export const ATLAS_READ_TOOLS = [
   "atlas_briefing",
   "atlas_map",
@@ -65,6 +70,8 @@ export const ATLAS_READ_TOOLS = [
   "atlas_find",
   "atlas_journal",
   "atlas_kid_corner",
+  // M4b
+  "atlas_case",
 ] as const;
 
 /** The PR-M2 participation tools, with whether a repeat call is a no-op. */
@@ -77,6 +84,8 @@ export const ATLAS_WRITE_TOOLS = {
   // PR-M3: the family loop.
   atlas_save_for_child: { idempotent: true },
   atlas_make_story: { idempotent: true },
+  // M4b: cases.
+  atlas_file_case: { idempotent: false },
 } as const;
 
 /** Every tool, by name. */
@@ -274,6 +283,35 @@ export const createAtlasMcpServer = (ctx: AgentCtx): McpServer => {
       annotations: WRITE_IDEMPOTENT,
     },
     async (args) => asText(atlasMakeStory(ctx, args)),
+  );
+
+  // --- M4b: cases ------------------------------------------------------------
+
+  server.registerTool(
+    "atlas_case",
+    {
+      title: "Cases",
+      description:
+        "With no case: the open and filed cases, with clues found. With a case (title or id): the artifact (picture, caption, credit), the question, and the clue pages, unread ones as rumors. The solution appears only after the player has filed it correctly.",
+      inputSchema: { case: nodeRef.optional().describe("Case title or id") },
+      annotations: READ_ONLY,
+    },
+    async (args) => asText(atlasCase(ctx, args)),
+  );
+
+  server.registerTool(
+    "atlas_file_case",
+    {
+      title: "File a case",
+      description:
+        "Close a case. Call with no choice for the filing question and its four choices; call again with the player's pick (0-3) to grade it. A miss says only 'not quite' and costs nothing; a correct filing returns the reveal.",
+      inputSchema: {
+        case: nodeRef.describe("Case title or id"),
+        choice: z.number().int().min(0).max(3).optional().describe("The player's pick"),
+      },
+      annotations: WRITE,
+    },
+    async (args) => asText(atlasFileCase(ctx, args)),
   );
 
   return server;

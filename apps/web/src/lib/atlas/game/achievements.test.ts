@@ -38,6 +38,16 @@ const SCENARIOS: Record<string, Scenario> = {
   },
   // PR-M3: the request is the act; the book follows.
   "first-bedtime-book": (db, p, w) => log(db, p, "request_story", w.all[0]!, { at: NOON, data: { bookmarkId: 1 } }),
+  // PR-M4b: a miss and a repeat solve don't count; distinct correct filings do.
+  "first-case": (db, p) => {
+    log(db, p, "file_case", null, { at: NOON, data: { caseId: 1, correct: false } });
+    log(db, p, "file_case", null, { at: NOON, data: { caseId: 1, correct: true } });
+  },
+  "five-cases": (db, p) => {
+    log(db, p, "file_case", null, { at: NOON, data: { caseId: 1, correct: true } });
+    log(db, p, "file_case", null, { at: NOON, data: { caseId: 1, correct: true } });
+    for (let c = 2; c <= 5; c += 1) log(db, p, "file_case", null, { at: NOON, data: { caseId: c, correct: true } });
+  },
 };
 
 const granted = (db: DB, playerId: number) =>
@@ -48,8 +58,8 @@ const granted = (db: DB, playerId: number) =>
     .all();
 
 describe("base rules", () => {
-  it("ships thirteen rules, three of them hidden, each with a recipe", () => {
-    expect(BASE_RULES).toHaveLength(13);
+  it("ships fifteen rules, three of them hidden, each with a recipe", () => {
+    expect(BASE_RULES).toHaveLength(15);
     expect(Object.keys(SCENARIOS).sort()).toEqual(BASE_RULES.map((r) => r.slug).sort());
     expect(BASE_RULES.filter((r) => r.hidden).map((r) => r.slug).sort()).toEqual([
       "comeback",
@@ -63,6 +73,16 @@ describe("base rules", () => {
       expect(r.wildcard && classDef(r.wildcard)).toBeTruthy();
     }
     expect(BASE_RULES.filter((r) => !r.hidden).every((r) => !r.wildcard)).toBe(true);
+  });
+
+  it("five-cases needs five distinct cases filed correctly", () => {
+    const db = makeDb();
+    seedWorld(db);
+    const player = makePlayer(db);
+    for (let c = 1; c <= 4; c += 1) log(db, player.id, "file_case", null, { at: NOON, data: { caseId: c, correct: true } });
+    log(db, player.id, "file_case", null, { at: NOON, data: { caseId: 1, correct: true } });
+    log(db, player.id, "file_case", null, { at: NOON, data: { caseId: 5, correct: false } });
+    expect(checkBaseAchievements(db, player.id).map((g) => g.slug)).not.toContain("five-cases");
   });
 
   for (const rule of BASE_RULES) {

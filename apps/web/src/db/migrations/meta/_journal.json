@@ -148,6 +148,13 @@
       "when": 1797313053127,
       "tag": "0020_wild_daredevil",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1797623214882,
+      "tag": "0021_organic_secret_warriors",
+      "breakpoints": true
     }
   ]
 }

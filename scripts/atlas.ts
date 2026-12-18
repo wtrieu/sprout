@@ -9,6 +9,7 @@
  *   pnpm --filter web run job:atlas preload --map <id> [--shard k --shards n]
  *   pnpm --filter web run job:atlas images (--map <id> | --all) [--force] [--shard k --shards n]
  *   pnpm --filter web run job:atlas prefetch --node <id>
+ *   pnpm --filter web run job:atlas case --map <id> [--node <id>]
  *   pnpm --filter web run job:atlas engine [--player <id>] [--window-days <n>]
  *   pnpm --filter web run job:atlas note [--force]
  *   pnpm --filter web run job:atlas kid --bookmark <id> [--stamp <ms>]
@@ -26,6 +27,7 @@ import { runDraftMapJob } from "../apps/web/src/lib/atlas/draftMap";
 import { draftMapGreetings, mapsMissingGreetings } from "../apps/web/src/lib/atlas/greetings";
 import { activeMapId, runWeeklyFrontier } from "../apps/web/src/lib/atlas/frontier";
 import { generateKidVersion } from "../apps/web/src/lib/atlas/kid";
+import { draftCase } from "../apps/web/src/lib/atlas/cases";
 import { backfillImages, imageCoverage, maybeNotifyMapReady, preloadMap } from "../apps/web/src/lib/atlas/preload";
 import { prefetchFromNode } from "../apps/web/src/lib/atlas/prefetch";
 import { runEngine } from "../apps/web/src/lib/atlas/game/engine";
@@ -74,6 +76,7 @@ const usage = (): never => {
       "  job:atlas preload --map <id> [--shard <k> --shards <n>]",
       "  job:atlas images (--map <id> | --all) [--force] [--shard <k> --shards <n>]",
       "  job:atlas prefetch --node <id>",
+      "  job:atlas case --map <id> [--node <id>]",
       "  job:atlas disciplines --map <id> [--force]",
       "  job:atlas engine [--player <id>] [--window-days <n>]",
       "  job:atlas note [--force]",
@@ -142,6 +145,17 @@ const main = async (): Promise<number> => {
         );
       }
       return failed > 0 ? 2 : 0;
+    }
+    case "case": {
+      // M4b by hand: draft one case on a map, optionally around a node's image.
+      const mapId = Number(flag("map"));
+      const nodeFlag = flag("node");
+      const nodeId = nodeFlag === undefined ? undefined : Number(nodeFlag);
+      if (!Number.isInteger(mapId) || (nodeId !== undefined && !Number.isInteger(nodeId))) usage();
+      console.log(`atlas case on map #${mapId}${nodeId ? ` node #${nodeId}` : ""} starting ${startedAt}`);
+      const res = draftCase(db, mapId, { nodeId });
+      if (res.status === "no-artifact") return 2;
+      return res.status === "ready" ? 0 : 2;
     }
     case "prefetch": {
       // Likely-next prefetch: on a node visit, draft the missing eli10 +

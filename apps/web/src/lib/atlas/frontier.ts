@@ -26,6 +26,7 @@ import {
 } from "../../db/schema";
 import { sendEmail } from "../email";
 import { getSetting } from "../settings";
+import { maybeDraftWeeklyCase, unfiledReadyCases } from "./cases";
 import { frontierLinks, renderFrontierEmail } from "./email";
 import { eventsForPlayer, logEvent } from "./events";
 import { deriveTiers, tierFor } from "./game";
@@ -384,6 +385,11 @@ export const runWeeklyFrontier = async (
   // its "Go deeper" button and the node page can still draft it on demand.
   if (!deepdive.ok) log(`deep dive failed (${deepdive.error}) — sending without "Go deeper"`);
 
+  // A case arrives with the note (M4b): drafted when the map has fewer than
+  // two unfiled ready cases. Best-effort; a case never sinks the note.
+  maybeDraftWeeklyCase(db, mapId, { llm: deps.llm, log, now });
+  const openCase = unfiledReadyCases(db, mapId).sort((a, b) => b.id - a.id)[0] ?? null;
+
   // 6. deliver — only while we still hold the claim. A run so slow that its
   // claim was reclaimed as dead (step 2 of a later run) must not send too.
   if (!db.select({ id: atlasFrontierPicks.id }).from(atlasFrontierPicks).where(eq(atlasFrontierPicks.id, pick.id)).get()) {
@@ -409,6 +415,10 @@ export const runWeeklyFrontier = async (
         visited: nodes.filter((n) => memory.seen.has(n.id)).length,
         total: nodes.length,
       },
+      caseTease:
+        openCase?.question
+          ? { question: openCase.question, url: `${baseUrl}/atlas/${mapId}/cases/${openCase.id}` }
+          : null,
     });
     // Only the send itself sits in the try: once Resend has accepted the
     // mail, withdrawing the pick would re-send the same note on a retry.
