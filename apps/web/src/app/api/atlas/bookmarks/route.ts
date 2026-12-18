@@ -4,11 +4,11 @@ import { asc, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { atlasBookmarks, atlasNodes, children } from "@/db/schema";
 import { getAuthenticatedEmail } from "@/lib/auth";
-import { logEvent } from "@/lib/atlas/events";
-import { onEventsLogged } from "@/lib/atlas/game/hooks";
-import { listBookmarkViews, spawnKidJob } from "@/lib/atlas/kid";
+import { saveForChild } from "@/lib/atlas/actions";
+import { listBookmarkViews } from "@/lib/atlas/kid";
 import { playerForEmail } from "@/lib/atlas/players";
 import { reapStaleKids } from "@/lib/atlas/runner";
+import { childFinds } from "@/lib/atlas/seeds";
 
 /** Newest first; `?nodeId=N` narrows to one node's bookmark. */
 export const GET = (req: NextRequest) => {
@@ -34,7 +34,9 @@ export const GET = (req: NextRequest) => {
       ? undefined
       : db.select().from(children).where(eq(children.id, childId)).get()) ??
     db.select().from(children).orderBy(asc(children.id)).limit(1).get();
-  return NextResponse.json({ childName: child?.name ?? null, bookmarks });
+  // PR-M3: "<child>'s finds" — nodes placed from things the child noticed.
+  const finds = child ? childFinds(db, child.id) : [];
+  return NextResponse.json({ childName: child?.name ?? null, bookmarks, finds });
 };
 
 const CreateSchema = z.object({
@@ -44,10 +46,11 @@ const CreateSchema = z.object({
 });
 
 /**
- * Save a node for the child. The row lands as `drafting` (the column
- * default) and the kid version is written by a detached job; the bookmarks
- * page polls the row. Household data, so it works without a character; the
- * event is logged only when the request belongs to one.
+ * Save a node for the child. The row lands as `drafting` and the kid version
+ * is written by a detached job; the bookmarks page polls the row. Household
+ * data, so it works without a character; the event is logged only when the
+ * request belongs to one. The save itself is `saveForChild`
+ * (lib/atlas/actions.ts), shared with the agent tools.
  */
 export const POST = async (req: NextRequest) => {
   const body = CreateSchema.safeParse(await req.json().catch(() => null));
@@ -56,50 +59,20 @@ export const POST = async (req: NextRequest) => {
   }
   const node = db.select().from(atlasNodes).where(eq(atlasNodes.id, body.data.nodeId)).get();
   if (!node) return NextResponse.json({ error: "node not found" }, { status: 404 });
-  const child = db.select().from(children).orderBy(asc(children.id)).limit(1).get();
-  if (!child) {
+  const result = saveForChild(db, {
+    player: playerForEmail(db, getAuthenticatedEmail(req)),
+    node,
+    note: body.data.note,
+    targetAgeYears: body.data.targetAgeYears,
+  });
+  if (result.status === "no_child") {
     return NextResponse.json(
       { error: "Add a child profile first — a saved idea needs a child to be re-told for." },
       { status: 400 },
     );
   }
-  if (db.select({ id: atlasBookmarks.id }).from(atlasBookmarks).where(eq(atlasBookmarks.nodeId, node.id)).get()) {
-    return NextResponse.json({ error: "already saved for the child" }, { status: 409 });
+  if (result.status === "exists") {
+    return NextResponse.json({ error: "already saved for the child", bookmark: result.bookmark }, { status: 409 });
   }
-
-  let bookmark: typeof atlasBookmarks.$inferSelect;
-  try {
-    bookmark = db
-      .insert(atlasBookmarks)
-      .values({
-        nodeId: node.id,
-        childId: child.id,
-        note: body.data.note || null,
-        targetAgeYears: body.data.targetAgeYears ?? null,
-        // Lands `drafting` (the column default); the stamp is the reaper's clock.
-        kidStartedAt: new Date(),
-      })
-      .returning()
-      .get();
-  } catch {
-    // The unique index won a race with the check above.
-    return NextResponse.json({ error: "already saved for the child" }, { status: 409 });
-  }
-
-  const player = playerForEmail(db, getAuthenticatedEmail(req));
-  if (player) {
-    logEvent(db, {
-      playerId: player.id,
-      verb: "save_for_child",
-      mapId: node.mapId,
-      nodeId: node.id,
-      data: { bookmarkId: bookmark.id },
-    });
-    onEventsLogged(db, player.id);
-  }
-
-  // The stamp as stored (RETURNING), so the job can check it still owns the row.
-  spawnKidJob(bookmark.id, bookmark.kidStartedAt!);
-  const [view] = listBookmarkViews(db, { id: bookmark.id });
-  return NextResponse.json({ bookmark: view }, { status: 201 });
+  return NextResponse.json({ bookmark: result.bookmark }, { status: 201 });
 };

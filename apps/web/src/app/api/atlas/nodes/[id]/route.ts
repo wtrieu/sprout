@@ -3,12 +3,14 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { atlasMaps, atlasNodes, atlasRungLevels } from "@/db/schema";
 import { getAuthenticatedEmail } from "@/lib/auth";
+import { nodeNotes } from "@/lib/atlas/actions";
 import { frontierCandidates } from "@/lib/atlas/picker";
 import { playerForEmail } from "@/lib/atlas/players";
 import { nodeProgressFor } from "@/lib/atlas/progress";
 import { parseQuizJson, publicQuiz } from "@/lib/atlas/quiz";
 import { rungsFor, verifiedImagesFor, verifiedReadingsFor } from "@/lib/atlas/rungs";
 import { reapStaleKids, reapStaleRungs } from "@/lib/atlas/runner";
+import { nodeOrigin } from "@/lib/atlas/seeds";
 
 const byPosition = <T extends { position: number; id: number }>(a: T, b: T) =>
   a.position - b.position || a.id - b.id;
@@ -68,5 +70,9 @@ export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: 
     player: player ? { id: player.id, name: player.name, persona: player.persona } : null,
     progress,
     quiz: quizQuestions ? { questions: publicQuiz(quizQuestions) } : null,
+    // PR-M3: who charted this node (a discovery), and this player's own
+    // takeaways and eurekas on it (private to them).
+    chartedBy: nodeOrigin(db, node),
+    notes: player ? nodeNotes(db, player.id, node.id) : [],
   });
 };

@@ -2,8 +2,8 @@
  * The MCP shell around tools.ts: one stateless server per request, built for
  * the request's player (Cloudflare Access names them; lib/auth.ts). The
  * route (app/api/mcp) only resolves the player and calls handleMcpRequest.
- * Six read tools (tools.ts, PR-M1) and five participation tools (write.ts,
- * PR-M2).
+ * Six read tools (tools.ts, PR-M1), five participation tools (write.ts,
+ * PR-M2) and two family-loop tools (write.ts, PR-M3).
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -18,7 +18,15 @@ import {
   atlasRead,
   type AgentCtx,
 } from "./tools";
-import { atlasChart, atlasEureka, atlasMarkRead, atlasQuiz, atlasTakeaway } from "./write";
+import {
+  atlasChart,
+  atlasEureka,
+  atlasMakeStory,
+  atlasMarkRead,
+  atlasQuiz,
+  atlasSaveForChild,
+  atlasTakeaway,
+} from "./write";
 
 export const SERVER_INSTRUCTIONS = `Sprout Atlas is a personal, persistent atlas of the fields this household is curious about. You are its game master: Atlas holds the world (maps, the player's progress and fog, verified sources, real artifacts, the persona's voice); you narrate it.
 
@@ -30,6 +38,12 @@ Progress made here counts the same as on the web, so log it as it happens, and o
 - atlas_chart: when they wander off-map (atlas_find says onMap: false), first answer it, then ask whether to chart it as a discovery named for them. Chart only after they say yes.
 - atlas_takeaway: at a natural pause, ask what they'd keep from it, and save their own words, not your summary.
 - atlas_eureka: when they mention meeting the idea in real life (a play, a museum, a conversation).
+- atlas_chart with forChild: when the parent says the child noticed or pointed at something. It is charted for the child, named for the parent. Ask first, as with any chart.
+
+The family loop: what the parent reads today can reach the child tonight.
+- atlas_save_for_child: when a page would be good for the child, offer to save it (ask first). A version at the child's age is written in about a minute.
+- atlas_make_story: only when the parent asks for a book from a saved page. It is a true picture book, written in a few minutes; never wait for it.
+- At the end of an evening session, check atlas_kid_corner's tonight: offer its words to say aloud and its thing to try, or offer to save today's page when it suggests that. Read the kid version as written; never invent one.
 A write may report something waiting on the web map: tease it at a natural pause, as counts only, never mid-lesson and never as opened.`;
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
@@ -60,6 +74,9 @@ export const ATLAS_WRITE_TOOLS = {
   atlas_chart: { idempotent: true },
   atlas_takeaway: { idempotent: true },
   atlas_eureka: { idempotent: true },
+  // PR-M3: the family loop.
+  atlas_save_for_child: { idempotent: true },
+  atlas_make_story: { idempotent: true },
 } as const;
 
 /** Every tool, by name. */
@@ -141,7 +158,7 @@ export const createAtlasMcpServer = (ctx: AgentCtx): McpServer => {
     {
       title: "Kid corner",
       description:
-        "The child's name and age, pages the parents saved for them with kid versions, tonight's question or tiny activity, and time capsules whose target age has arrived.",
+        "The child's name and age; tonight (words to say aloud and one thing to try, from a page read today, or a suggestion to save today's page); pages saved for them with kid versions and books; the child's finds; and time capsules whose target age has arrived.",
       annotations: READ_ONLY,
     },
     async () => asText(atlasKidCorner(ctx)),
@@ -188,10 +205,11 @@ export const createAtlasMcpServer = (ctx: AgentCtx): McpServer => {
     {
       title: "Chart a discovery",
       description:
-        "Turn an off-map question into a discovery: a side passage on the player's map, named for them, attached near where they were (or near `from`). Placement happens overnight. Ask the player first.",
+        "Turn an off-map question into a discovery: a side passage on the player's map, named for them, attached near where they were (or near `from`). Placement happens overnight. With forChild, it's something the child noticed: charted for the child and placed at their age. Ask the player first.",
       inputSchema: {
         question: z.string().trim().min(3).max(300).describe("The question or topic, in a few words"),
         from: nodeRef.optional().describe("The node it came up from (default: where they were last)"),
+        forChild: z.boolean().optional().describe("The child noticed or asked this"),
       },
       annotations: WRITE_IDEMPOTENT,
     },
@@ -226,6 +244,36 @@ export const createAtlasMcpServer = (ctx: AgentCtx): McpServer => {
       annotations: WRITE_IDEMPOTENT,
     },
     async (args) => asText(atlasEureka(ctx, args)),
+  );
+
+  // --- PR-M3: the family loop ----------------------------------------------
+
+  server.registerTool(
+    "atlas_save_for_child",
+    {
+      title: "Save for the child",
+      description:
+        "Save a node for the child, with an optional note on why it mattered and an optional target age (a time capsule). A version at the child's age, plus one thing to try today, is written in about a minute. Already saved = nothing changes. Ask the parent first.",
+      inputSchema: {
+        node: nodeRef.describe("Node title or id"),
+        note: z.string().trim().max(600).optional().describe("Why it mattered, in the parent's words"),
+        targetAgeYears: z.number().int().min(1).max(25).optional().describe("Open it at this age (a time capsule)"),
+      },
+      annotations: WRITE_IDEMPOTENT,
+    },
+    async (args) => asText(atlasSaveForChild(ctx, args)),
+  );
+
+  server.registerTool(
+    "atlas_make_story",
+    {
+      title: "Make it a story",
+      description:
+        "Turn a node saved for the child into a true picture book, written at the child's age in a few minutes; it appears in Stories. Returns writing, exists (with the link) or not_saved (save it first). Only when the parent asks.",
+      inputSchema: { node: nodeRef.describe("Node title or id (it must be saved for the child)") },
+      annotations: WRITE_IDEMPOTENT,
+    },
+    async (args) => asText(atlasMakeStory(ctx, args)),
   );
 
   return server;

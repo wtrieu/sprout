@@ -32,14 +32,14 @@ import { tierFor, type NodeTier } from "../game";
 import { currentClass, nextGateFor } from "../game/classes";
 import { pendingFor } from "../game/pending";
 import { greetingsFor } from "../greetings";
-import { listBookmarkViews } from "../kid";
+import { listBookmarkViews, type BookmarkView } from "../kid";
 import { hashSeed, personaLine } from "../persona";
 import { anchorNodeId, frontierCandidates, type FrontierNode } from "../picker";
 import type { PlayerRow } from "../players";
 import { mapGreetingContext, mapProgressFor, type MapProgress } from "../progress";
 import { parseQuizJson, quizState } from "../quiz";
 import { rungFor, rungsFor, verifiedImagesFor, verifiedReadingsFor } from "../rungs";
-import { seedOrigins } from "../seeds";
+import { childFinds, nodeOrigin } from "../seeds";
 import { imageCredit, renderRungForAgent } from "./render";
 import { normalizeTitle, resolveMap, resolveNode, type NodeRow } from "./resolve";
 import { voiceSheet, type VoiceSheet } from "./voice";
@@ -458,8 +458,10 @@ export const atlasRead = (ctx: AgentCtx, args: { node: string | number; level?: 
   const levels = Object.fromEntries(
     atlasRungLevels.map((l) => [l, rungs.find((r) => r.level === l)?.status ?? "missing"]),
   );
-  // A discovery (PR-M2) is named for whoever charted it.
-  const chartedBy = node.seedId === null ? null : (seedOrigins(db).get(node.seedId)?.chartedBy ?? null);
+  // A discovery (PR-M2) is named for whoever charted it, and a child's find
+  // (PR-M3) for the child who noticed it.
+  const origin = nodeOrigin(db, node);
+  const chartedBy = origin?.chartedBy ?? null;
   const head = {
     node: {
       id: node.id,
@@ -469,6 +471,7 @@ export const atlasRead = (ctx: AgentCtx, args: { node: string | number; level?: 
       map: map?.title ?? null,
       branch: parent?.title ?? null,
       ...(chartedBy ? { chartedBy } : {}),
+      ...(origin?.noticedBy ? { noticedBy: origin.noticedBy } : {}),
     },
     level,
     levels,
@@ -716,6 +719,58 @@ const kidToday = (ctx: AgentCtx) => {
   return latest ? { child: child.name, from: latest.nodeTitle, today: latest.kidToday } : null;
 };
 
+/** How far back tonight's fallback looks for a kid version (PR-M3). */
+export const TONIGHT_FALLBACK_DAYS = 7;
+
+/**
+ * Tonight (PR-M3), chosen without an LLM: the page this player read today
+ * that has a ready kid version; else a page read today that isn't saved yet
+ * (so the agent offers the save); else the newest ready kid version from the
+ * last week. Never a page the player didn't read, never an invented version.
+ */
+export const tonightFor = (ctx: AgentCtx, bookmarks: readonly BookmarkView[]) => {
+  const { db, player, now } = ctx;
+  const bookOf = (b: BookmarkView) =>
+    b.storyId != null ? { book: { url: `${trimBase(ctx.baseUrl)}/stories/${b.storyId}`, state: "ready" as const } } : b.storyState === "writing" ? { book: { state: "writing" as const } } : {};
+  const say = (b: BookmarkView, why: "read_today" | "this_week") => ({
+    from: b.nodeTitle,
+    why,
+    sayAloud: b.kidMd,
+    tryToday: b.kidToday,
+    url: nodeUrl(ctx, b.mapId, b.nodeId),
+    ...bookOf(b),
+  });
+  const ready = bookmarks.filter((b) => b.kidStatus === "ready" && b.kidMd);
+
+  if (player) {
+    const today = dayKey(now);
+    // Pages read today, most recent first, each once.
+    const readToday: number[] = [];
+    for (const e of [...eventsForPlayer(db, player.id)].reverse()) {
+      if (e.verb !== "read_rung" || e.nodeId == null || dayKey(e.createdAt) !== today) continue;
+      if (!readToday.includes(e.nodeId)) readToday.push(e.nodeId);
+    }
+    const hit = readToday.map((id) => ready.find((b) => b.nodeId === id)).find((b) => b);
+    if (hit) return say(hit, "read_today");
+    const unsaved = readToday.find((id) => !bookmarks.some((b) => b.nodeId === id));
+    if (unsaved !== undefined) {
+      const node = db.select().from(atlasNodes).where(eq(atlasNodes.id, unsaved)).get();
+      if (node) {
+        return {
+          from: node.title,
+          why: "read_today" as const,
+          suggest: "save_for_child" as const,
+          message: "Read today but not saved for the child yet. Offer atlas_save_for_child; never make up a kid version.",
+          url: nodeUrl(ctx, node.mapId, node.id),
+        };
+      }
+    }
+  }
+  const since = now.getTime() - TONIGHT_FALLBACK_DAYS * 24 * 60 * 60 * 1000;
+  const recent = ready.find((b) => new Date(b.createdAt).getTime() >= since);
+  return recent ? say(recent, "this_week") : null;
+};
+
 export const atlasKidCorner = (ctx: AgentCtx) => {
   const { db } = ctx;
   const child = firstChild(db);
@@ -723,7 +778,8 @@ export const atlasKidCorner = (ctx: AgentCtx) => {
     return { child: null, bookmarks: [], message: "No child profile yet; add one in Sprout first." };
   }
   const months = ageInMonths(child.dob, ctx.now);
-  const bookmarks = listBookmarkViews(db).map((b) => {
+  const views = listBookmarkViews(db);
+  const bookmarks = views.map((b) => {
     const due = b.targetAgeYears != null && months >= b.targetAgeYears * 12;
     return {
       node: b.nodeTitle,
@@ -733,13 +789,20 @@ export const atlasKidCorner = (ctx: AgentCtx) => {
       today: b.kidStatus === "ready" ? b.kidToday : null,
       status: b.kidStatus,
       ...(b.targetAgeYears != null ? { timeCapsuleAge: b.targetAgeYears, timeCapsuleDue: due } : {}),
+      book: b.storyState,
+      ...(b.storyId != null ? { bookUrl: `${trimBase(ctx.baseUrl)}/stories/${b.storyId}` } : {}),
       url: nodeUrl(ctx, b.mapId, b.nodeId),
     };
   });
-  const today = bookmarks.find((b) => b.today);
   return {
     child: { name: child.name, age: formatAge(months), ageMonths: months },
-    tonight: today ? { from: today.node, question: today.today } : null,
+    tonight: tonightFor(ctx, views),
+    finds: childFinds(db, child.id).map((f) => ({
+      node: f.title,
+      question: f.question,
+      map: f.mapTitle,
+      url: nodeUrl(ctx, f.mapId, f.nodeId),
+    })),
     timeCapsulesDue: bookmarks.filter((b) => b.timeCapsuleDue).map((b) => b.node),
     bookmarks,
     allBookmarksUrl: `${trimBase(ctx.baseUrl)}/atlas/bookmarks`,

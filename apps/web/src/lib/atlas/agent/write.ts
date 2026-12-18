@@ -12,13 +12,26 @@
  *  - the quiz's answer index, `why` text and the player's own picks never
  *    appear in any output; grading happens here;
  *  - rewards are teased as counts only, and never while a quiz is under way;
- *  - mark read, chart, takeaway and eureka are idempotent (see each tool);
- *  - no LLM call and no spawned job: a charted question is placed by the
- *    nightly engine job.
+ *  - mark read, chart, takeaway, eureka and save-for-the-child are
+ *    idempotent (see each tool);
+ *  - no LLM call in the request, and no spawned job except a save's kid
+ *    version and a story request's book (PR-M3): each is that action's own
+ *    product, spawned by the same function the web calls. A charted
+ *    question is placed by the nightly engine job.
  */
-import { eq } from "drizzle-orm";
-import { atlasMaps, atlasNodes, atlasSeeds, type AtlasRungLevel } from "../../../db/schema";
-import { quizFor, recordVisit, submitQuiz } from "../actions";
+import { asc, eq } from "drizzle-orm";
+import { atlasBookmarks, atlasMaps, atlasNodes, atlasSeeds, children, type AtlasRungLevel } from "../../../db/schema";
+import {
+  quizFor,
+  recordVisit,
+  requestStory,
+  sameWords,
+  saveForChild,
+  saveTakeaway,
+  submitQuiz,
+  type SaveForChildInput,
+  type StoryRequestInput,
+} from "../actions";
 import { eventData, eventsForPlayer, logEvent, type EventRow, type EventVia } from "../events";
 import { onEventsLogged } from "../game/hooks";
 import { pendingFor } from "../game/pending";
@@ -63,7 +76,7 @@ const nodeHead = (ctx: AgentCtx, node: NodeRow) => ({
   url: nodeUrl(ctx, node.mapId, node.id),
 });
 
-const sameText = (a: unknown, b: string) => typeof a === "string" && normalizeTitle(a) === normalizeTitle(b);
+const sameText = sameWords;
 
 // --- atlas_mark_read ---------------------------------------------------------------
 
@@ -210,10 +223,19 @@ const lastPlace = (ctx: Ctx, events: readonly EventRow[]): NodeRow | null => {
  * already a node's title points there instead; the same question already
  * waiting writes nothing.
  */
-export const atlasChart = (ctx: AgentCtx, args: { question: string; from?: string | number }) => {
+export const atlasChart = (
+  ctx: AgentCtx,
+  args: { question: string; from?: string | number; forChild?: boolean },
+) => {
   if (!hasPlayer(ctx)) return NO_CHARACTER;
   const { db, player, now } = ctx;
   const question = args.question.trim();
+  const child = args.forChild
+    ? (db.select().from(children).orderBy(asc(children.id)).limit(1).get() ?? null)
+    : null;
+  if (args.forChild && !child) {
+    return { ok: false as const, error: "no_child", message: "No child profile yet, so there's no one to chart it for. Nothing was saved." };
+  }
 
   const existing = db
     .select()
@@ -259,6 +281,7 @@ export const atlasChart = (ctx: AgentCtx, args: { question: string; from?: strin
     player,
     via: VIA,
     anchor: anchor ? { nodeId: anchor.id, mapId: anchor.mapId } : null,
+    forChild: child ? { id: child.id } : null,
     now,
   });
   return {
@@ -266,6 +289,7 @@ export const atlasChart = (ctx: AgentCtx, args: { question: string; from?: strin
     charted: true,
     question,
     chartedBy: player.name,
+    ...(child ? { noticedBy: child.name } : {}),
     near: anchor ? { title: anchor.title, map: map?.title ?? null } : null,
     message: anchor
       ? `Charted as a side passage off ${anchor.title}. It becomes land on the map overnight, named for ${player.name}.`
@@ -300,11 +324,8 @@ export const atlasTakeaway = (ctx: AgentCtx, args: { node: string | number; text
   const resolved = resolveNode(ctx.db, args.node);
   if (!resolved.ok) return resolved;
   const node = resolved.row;
-  const text = args.text.trim();
-  const dupe = eventsForPlayer(ctx.db, ctx.player.id).some(
-    (e) => e.verb === TAKEAWAY && e.nodeId === node.id && sameText(eventData(e).text, text),
-  );
-  if (!dupe) logWords(ctx, TAKEAWAY, node, text);
+  const { saved } = saveTakeaway(ctx.db, { player: ctx.player, node, text: args.text, via: VIA, now: ctx.now });
+  const dupe = !saved;
   return {
     ok: true as const,
     saved: !dupe,
@@ -345,5 +366,95 @@ export const atlasEureka = (ctx: AgentCtx, args: { node: string | number; text: 
     node: nodeHead(ctx, node),
     message: dupe ? "That eureka is already stamped today." : "Eureka stamped on the map: learning met life.",
     waitingOnTheWeb: dupe ? null : teaser(ctx),
+  };
+};
+
+// --- PR-M3: the family loop -------------------------------------------------------
+
+const bookmarkOut = (ctx: AgentCtx, b: { id: number; mapId: number; nodeId: number; nodeTitle: string; kidStatus: string; storyState: string; storyId: number | null }) => ({
+  node: b.nodeTitle,
+  kidVersion: b.kidStatus,
+  book: b.storyState,
+  ...(b.storyId != null ? { bookUrl: `${ctx.baseUrl.replace(/\/+$/, "")}/stories/${b.storyId}` } : {}),
+  url: nodeUrl(ctx, b.mapId, b.nodeId),
+});
+
+/**
+ * Save a node for the child from conversation: the web's own save, so the
+ * kid version (re-told at the child's age, plus one thing to try today) is
+ * drafted the same way. One bookmark per node: a repeat returns the first.
+ */
+export const atlasSaveForChild = (
+  ctx: AgentCtx,
+  args: { node: string | number; note?: string; targetAgeYears?: number },
+  deps: Pick<SaveForChildInput, "spawnKid"> = {},
+) => {
+  if (!hasPlayer(ctx)) return NO_CHARACTER;
+  const resolved = resolveNode(ctx.db, args.node);
+  if (!resolved.ok) return resolved;
+  const result = saveForChild(ctx.db, {
+    player: ctx.player,
+    node: resolved.row,
+    note: args.note ?? null,
+    targetAgeYears: args.targetAgeYears ?? null,
+    via: VIA,
+    now: ctx.now,
+    ...deps,
+  });
+  if (result.status === "no_child") {
+    return { ok: false as const, error: "no_child", message: "No child profile yet; add one in Sprout first. Nothing was saved." };
+  }
+  const created = result.status === "created";
+  return {
+    ok: true as const,
+    saved: created,
+    ...(created ? {} : { alreadySaved: true }),
+    bookmark: bookmarkOut(ctx, result.bookmark),
+    message: created
+      ? "Saved for the child. Their version is being written now (about a minute); atlas_kid_corner has it when it's ready."
+      : "Already saved for the child; nothing changed.",
+    waitingOnTheWeb: created ? teaser(ctx) : null,
+  };
+};
+
+/**
+ * "Make it a story": commission a nonfiction book from a saved node. Never
+ * waits for the book; atlas_kid_corner links it once it exists.
+ */
+export const atlasMakeStory = (
+  ctx: AgentCtx,
+  args: { node: string | number },
+  deps: Pick<StoryRequestInput, "spawn"> = {},
+) => {
+  if (!hasPlayer(ctx)) return NO_CHARACTER;
+  const resolved = resolveNode(ctx.db, args.node);
+  if (!resolved.ok) return resolved;
+  const node = resolved.row;
+  const bookmark = ctx.db.select().from(atlasBookmarks).where(eq(atlasBookmarks.nodeId, node.id)).get();
+  if (!bookmark) {
+    return {
+      ok: true as const,
+      status: "not_saved" as const,
+      node: nodeHead(ctx, node),
+      message: "A book starts from a page saved for the child. Offer atlas_save_for_child first.",
+    };
+  }
+  const result = requestStory(ctx.db, { bookmarkId: bookmark.id, player: ctx.player, via: VIA, now: ctx.now, ...deps });
+  if (result.status === "not_found") return { ok: false as const, error: "not_found", message: "That saved page is gone." };
+  if (result.status === "busy") {
+    const ready = result.bookmark.storyState === "ready";
+    return {
+      ok: true as const,
+      status: ready ? ("exists" as const) : ("writing" as const),
+      bookmark: bookmarkOut(ctx, result.bookmark),
+      message: ready ? "It's already a book; here's the link." : "That book is already being written; it takes a few minutes.",
+    };
+  }
+  return {
+    ok: true as const,
+    status: "writing" as const,
+    bookmark: bookmarkOut(ctx, result.bookmark),
+    message: "A true picture book about this is being written now (a few minutes). It shows up in Stories and in atlas_kid_corner.",
+    waitingOnTheWeb: teaser(ctx),
   };
 };

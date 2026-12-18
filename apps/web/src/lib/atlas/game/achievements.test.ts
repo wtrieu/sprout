@@ -11,7 +11,7 @@ import {
 } from "./achievements";
 import { classDef } from "./classes";
 import { LOOT, rollLoot } from "./loot";
-import { fail, makeDb, makePlayer, master, open, pass, read, seedWorld, type World } from "./testkit";
+import { fail, log, makeDb, makePlayer, master, open, pass, read, seedWorld, type World } from "./testkit";
 
 const NOON = new Date(2026, 9, 14, 12, 0, 0);
 const at = (hour: number) => new Date(2026, 9, 14, hour, 0, 0);
@@ -36,6 +36,8 @@ const SCENARIOS: Record<string, Scenario> = {
     for (let i = 0; i < 3; i += 1) fail(db, p, w.all[0]!, NOON);
     pass(db, p, w.all[0]!, NOON);
   },
+  // PR-M3: the request is the act; the book follows.
+  "first-bedtime-book": (db, p, w) => log(db, p, "request_story", w.all[0]!, { at: NOON, data: { bookmarkId: 1 } }),
 };
 
 const granted = (db: DB, playerId: number) =>
@@ -46,8 +48,8 @@ const granted = (db: DB, playerId: number) =>
     .all();
 
 describe("base rules", () => {
-  it("ships twelve rules, three of them hidden, each with a recipe", () => {
-    expect(BASE_RULES).toHaveLength(12);
+  it("ships thirteen rules, three of them hidden, each with a recipe", () => {
+    expect(BASE_RULES).toHaveLength(13);
     expect(Object.keys(SCENARIOS).sort()).toEqual(BASE_RULES.map((r) => r.slug).sort());
     expect(BASE_RULES.filter((r) => r.hidden).map((r) => r.slug).sort()).toEqual([
       "comeback",

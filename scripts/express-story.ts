@@ -10,12 +10,16 @@
  * premises, and never add clutter to them.
  *
  * Run via: pnpm --filter web run job:express-story [-- --topic "excavators"]
- * Spawned detached by POST /api/stories/express.
+ *   [--nonfiction] [--bookmark <atlas bookmark id>]
+ * Spawned detached by POST /api/stories/express, and by Atlas "Make it a
+ * story" (PR-M3) with --nonfiction (only nonfiction-lane candidates may win)
+ * and --bookmark (the finished book is linked to that saved node).
  */
 import "./env";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "../apps/web/src/db/client";
-import { children, premises } from "../apps/web/src/db/schema";
+import { atlasBookmarks, children, premises } from "../apps/web/src/db/schema";
+import { isNonfictionLane } from "../apps/web/src/lib/stories/lanes";
 import { formatAge } from "../apps/web/src/lib/age";
 import { resolveStoryAgeMonths } from "../apps/web/src/lib/settings";
 import { ageBand } from "../apps/web/src/lib/skills/storyText";
@@ -47,10 +51,24 @@ import { ENGINE_VERSION } from "../apps/web/src/lib/stories/engine";
 const args = process.argv.slice(2);
 const topicIdx = args.indexOf("--topic");
 const topic = topicIdx !== -1 ? args[topicIdx + 1]?.trim() : undefined;
+const nonfiction = args.includes("--nonfiction");
+const bookmarkIdx = args.indexOf("--bookmark");
+const bookmarkId = bookmarkIdx !== -1 ? Number(args[bookmarkIdx + 1]) : undefined;
+if (bookmarkId !== undefined && !Number.isInteger(bookmarkId)) {
+  console.error("--bookmark needs an integer id");
+  process.exit(1);
+}
+
+/** The parent's request, plus the nonfiction pin when asked for. */
+const request = (): string | undefined => {
+  if (!nonfiction) return topic || undefined;
+  const pin = "Every premise must be in a NONFICTION lane: a true book.";
+  return topic ? `${topic} ${pin}` : pin;
+};
 
 const main = async () => {
   console.log(
-    `express story starting ${new Date().toISOString()}${topic ? ` — request: "${topic}"` : ""}`,
+    `express story starting ${new Date().toISOString()}${topic ? ` — request: "${topic}"` : ""}${nonfiction ? " [nonfiction]" : ""}${bookmarkId !== undefined ? ` [atlas bookmark #${bookmarkId}]` : ""}`,
   );
   const child = db.select().from(children).limit(1).get();
   if (!child) {
@@ -77,14 +95,17 @@ const main = async () => {
     milestoneFrontier: [],
     tasteMemo: readTasteMemo(),
     worldBrief: worldBrief(),
-    request: topic || undefined,
+    request: request(),
   });
 
   console.log(`stage A (express): proposing ${EXPRESS_BATCH_SIZE} candidates model=${models.writer}`);
   const raw = callClaudeForJson(prompt, { model: models.writer });
-  const batch = PremiseBatchSchema.parse(raw).premises.map((p) =>
+  const proposed = PremiseBatchSchema.parse(raw).premises.map((p) =>
     normalizePremise(p, band, seedKeys),
   );
+  // The pin is in the prompt; this is the guarantee.
+  const batch = nonfiction ? proposed.filter((p) => isNonfictionLane(p.lane)) : proposed;
+  if (nonfiction) console.log(`nonfiction: ${batch.length} of ${proposed.length} candidates qualify`);
   const [winner] = selectPremises(batch, 1, {
     recentBooks: recentBookRows(db).map((b) => ({ lane: b.lane, tags: b.tags ?? [] })),
     recentPicks: recentPickedPremises(db),
@@ -122,6 +143,13 @@ const main = async () => {
   const result = writeBookForPremise(db, row);
   if (result.ok) {
     console.log(`express story done → draft #${result.storyId} "${result.title}"`);
+    if (bookmarkId !== undefined) {
+      db.update(atlasBookmarks)
+        .set({ storyId: result.storyId })
+        .where(eq(atlasBookmarks.id, bookmarkId))
+        .run();
+      console.log(`linked to atlas bookmark #${bookmarkId}`);
+    }
   } else {
     console.error(`express story failed: ${result.reason}`);
     process.exit(2);

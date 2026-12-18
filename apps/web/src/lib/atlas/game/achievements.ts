@@ -80,7 +80,10 @@ const readsAtHour = (inWindow: (hour: number) => boolean) => (ctx: RuleContext) 
   return hits.length >= 3 ? hits.slice(0, 3).map((e) => e.id) : null;
 };
 
-/** Twelve rules: counts over the log, levels off the same tier fold, and three hidden habits. */
+/**
+ * Thirteen rules: counts over the log, levels off the same tier fold, three
+ * hidden habits, and the family loop's first book (PR-M3).
+ */
 export const BASE_RULES: readonly BaseRule[] = [
   {
     slug: "first-open",
@@ -234,6 +237,18 @@ export const BASE_RULES: readonly BaseRule[] = [
       }
       return null;
     },
+  },
+  {
+    // PR-M3: a page saved for the child became a book. Earned when the book
+    // is asked for (the request is the player's act; the book follows).
+    slug: "first-bedtime-book",
+    title: "Once Upon a True Time",
+    hidden: false,
+    flavor: {
+      cartographer: "An entry of mine, bound as a picture book for a very small reader. I am unreasonably moved.",
+      protege: "Something you taught me is turning into a bedtime book! Can I hold the pages?",
+    },
+    check: (ctx) => firstOf(ctx.events, "request_story"),
   },
 ];
 

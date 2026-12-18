@@ -18,17 +18,32 @@ type Bookmark = {
   kidAgeMonths: number | null;
   kidError: string | null;
   storyTopic: string;
+  storyState: "none" | "writing" | "ready";
+  storyId: number | null;
   createdAt: string;
+};
+
+type Find = {
+  nodeId: number;
+  mapId: number;
+  title: string;
+  question: string;
+  mapTitle: string;
+  chartedBy: string | null;
+  chartedAt: string;
 };
 
 /**
  * Everything saved for the child: the parent's note, and the kid version
  * written at the child's age. The kid version drafts in a detached run, so
- * the page polls while any card is still writing.
+ * the page polls while any card is still writing. "Make it a story" turns a
+ * saved node into a nonfiction book (PR-M3), and "<child>'s finds" lists the
+ * nodes charted from things the child noticed.
  */
 export default function BookmarksPage() {
   const [childName, setChildName] = useState<string | null>(null);
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
+  const [finds, setFinds] = useState<Find[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
 
@@ -39,16 +54,25 @@ export default function BookmarksPage() {
     if (!d) return;
     setChildName(d.childName ?? null);
     setBookmarks(d.bookmarks ?? []);
+    setFinds(d.finds ?? []);
     setLoaded(true);
   }, []);
 
   const drafting = bookmarks.some((b) => b.kidStatus === "drafting");
+  const writingBook = bookmarks.some((b) => b.storyState === "writing");
 
   useEffect(() => {
     load();
-    const t = setInterval(load, drafting ? 5000 : 30000);
+    const t = setInterval(load, drafting ? 5000 : writingBook ? 15000 : 30000);
     return () => clearInterval(t);
-  }, [load, drafting]);
+  }, [load, drafting, writingBook]);
+
+  const makeStory = async (b: Bookmark) => {
+    setBusyId(b.id);
+    await fetch(`/api/atlas/bookmarks/${b.id}/story`, { method: "POST" }).catch(() => null);
+    setBusyId(null);
+    load();
+  };
 
   const retry = async (b: Bookmark) => {
     setBusyId(b.id);
@@ -143,14 +167,24 @@ export default function BookmarksPage() {
             </div>
 
             <div className="mt-4 flex flex-wrap items-center gap-3">
-              {/* HOOK(atlas-story): enable once it can POST b.storyTopic to /api/stories/express. */}
-              <button
-                disabled
-                className="rounded-md border border-neutral-800 px-3 py-1.5 text-xs text-neutral-600"
-              >
-                Make it a story
-              </button>
-              <span className="text-xs text-neutral-600">coming soon</span>
+              {b.storyState === "ready" && b.storyId != null ? (
+                <Link
+                  href={`/stories/${b.storyId}`}
+                  className="rounded-md border border-amber-500/40 px-3 py-1.5 text-xs text-amber-400 hover:border-amber-400"
+                >
+                  Read the book →
+                </Link>
+              ) : b.storyState === "writing" ? (
+                <span className="text-xs text-neutral-400">Writing the book… (a few minutes)</span>
+              ) : (
+                <button
+                  disabled={busyId === b.id}
+                  onClick={() => makeStory(b)}
+                  className="rounded-md border border-neutral-700 px-3 py-1.5 text-xs text-neutral-300 hover:border-amber-500/50 hover:text-amber-400 disabled:opacity-50"
+                >
+                  Make it a story
+                </button>
+              )}
               <button
                 disabled={busyId === b.id}
                 onClick={() => remove(b)}
@@ -162,6 +196,28 @@ export default function BookmarksPage() {
           </div>
         ))}
       </section>
+
+      {finds.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+            {childName ?? "The child"}&apos;s finds
+          </h2>
+          <ol className="space-y-2">
+            {finds.map((f) => (
+              <li key={f.nodeId} className="rounded-xl border border-neutral-800 bg-neutral-900 px-5 py-3">
+                <Link href={`/atlas/${f.mapId}/${f.nodeId}`} className="font-medium hover:text-amber-400">
+                  {f.title}
+                </Link>
+                <p className="text-sm text-neutral-400">{f.question}</p>
+                <p className="text-xs text-neutral-600">
+                  {f.mapTitle} · {new Date(f.chartedAt).toLocaleDateString()}
+                  {f.chartedBy ? ` · charted by ${f.chartedBy}` : ""}
+                </p>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
     </div>
   );
 }

@@ -95,6 +95,8 @@ export default function AtlasPage() {
   const [pendingSeeds, setPendingSeeds] = useState(0);
   const [seedText, setSeedText] = useState("");
   const [seedError, setSeedError] = useState<string | null>(null);
+  // PR-M3: "<child> noticed this" — charted for the child.
+  const [seedForChild, setSeedForChild] = useState(false);
   const [saved, setSaved] = useState<{ childName: string | null; count: number } | null>(null);
 
   const load = useCallback(async () => {
@@ -209,7 +211,7 @@ export default function AtlasPage() {
     const res = await fetch("/api/atlas/seeds", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text: seedText.trim() }),
+      body: JSON.stringify({ text: seedText.trim(), ...(seedForChild ? { forChild: true } : {}) }),
     }).catch(() => null);
     setBusy(false);
     if (!res?.ok) {
@@ -218,6 +220,7 @@ export default function AtlasPage() {
       return;
     }
     setSeedText("");
+    setSeedForChild(false);
     load();
   };
 
@@ -465,6 +468,17 @@ export default function AtlasPage() {
           >
             Add
           </button>
+          {saved?.childName && (
+            <label className="flex w-full items-center gap-2 text-xs text-neutral-500">
+              <input
+                type="checkbox"
+                checked={seedForChild}
+                onChange={(e) => setSeedForChild(e.target.checked)}
+                className="accent-amber-500"
+              />
+              {saved.childName} noticed this
+            </label>
+          )}
         </form>
         {seedError && <p className="text-sm text-red-400">{seedError}</p>}
         {pendingSeeds > 0 && (

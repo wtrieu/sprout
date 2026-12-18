@@ -15,11 +15,13 @@ import type { DB } from "../../db/client";
 import {
   atlasEvents,
   atlasMaps,
+  children,
   atlasNodes,
   atlasSeeds,
   type AtlasNodeKind,
   type AtlasSeedKind,
 } from "../../db/schema";
+import { ageInMonths, formatAge } from "../age";
 import { eventData, logEvent, type EventVia } from "./events";
 import { onEventsLogged } from "./game/hooks";
 import type { PlayerRow } from "./players";
@@ -92,6 +94,12 @@ export type CaptureInput = {
    * it there, next to the anchor when the branch fits.
    */
   anchor?: { nodeId: number; mapId: number } | null;
+  /**
+   * PR-M3: something the child noticed, charted by the parent. The seed is
+   * named for the parent and marked for the child (`forChildId`), and the
+   * placer is told the child's age.
+   */
+  forChild?: { id: number } | null;
   now?: Date;
 };
 
@@ -123,9 +131,11 @@ export const captureSeed = (db: DB, input: CaptureInput): SeedRow => {
       data: {
         seedId: seed.id,
         kind,
-        ...(input.via
-          ? { via: input.via, chartedBy: input.player.name, fromNodeId: input.anchor?.nodeId ?? null }
+        ...(input.via ? { via: input.via } : {}),
+        ...(input.via || input.forChild
+          ? { chartedBy: input.player.name, fromNodeId: input.anchor?.nodeId ?? null }
           : {}),
+        ...(input.forChild ? { forChildId: input.forChild.id } : {}),
       },
       at: input.now,
     });
@@ -134,9 +144,18 @@ export const captureSeed = (db: DB, input: CaptureInput): SeedRow => {
   return seed;
 };
 
-/** Who charted each seed, from its add_seed event: { name, fromNodeId } by seed id. */
-export const seedOrigins = (db: DB): Map<number, { chartedBy: string | null; fromNodeId: number | null }> => {
-  const out = new Map<number, { chartedBy: string | null; fromNodeId: number | null }>();
+export type SeedOrigin = {
+  chartedBy: string | null;
+  fromNodeId: number | null;
+  /** PR-M3: the child who noticed it, when it was charted for them. */
+  forChildId: number | null;
+  /** When it was charted (the add_seed event's time). */
+  at: Date;
+};
+
+/** Who charted each seed, from its add_seed event, by seed id. */
+export const seedOrigins = (db: DB): Map<number, SeedOrigin> => {
+  const out = new Map<number, SeedOrigin>();
   const rows = db.select().from(atlasEvents).where(eq(atlasEvents.verb, "add_seed")).all();
   for (const e of rows) {
     const d = eventData(e);
@@ -144,9 +163,78 @@ export const seedOrigins = (db: DB): Map<number, { chartedBy: string | null; fro
     out.set(d.seedId, {
       chartedBy: typeof d.chartedBy === "string" ? d.chartedBy : null,
       fromNodeId: typeof d.fromNodeId === "number" ? d.fromNodeId : null,
+      forChildId: typeof d.forChildId === "number" ? d.forChildId : null,
+      at: e.createdAt,
     });
   }
   return out;
+};
+
+export type NodeOrigin = {
+  chartedBy: string;
+  chartedAt: Date;
+  /** The child's name when the child noticed it (from `children`, never hardcoded). */
+  noticedBy: string | null;
+};
+
+const childName = (db: DB, id: number | null): string | null =>
+  id == null ? null : (db.select({ name: children.name }).from(children).where(eq(children.id, id)).get()?.name ?? null);
+
+/**
+ * "Charted by <name>" for a node placed from a discovery, or null for a
+ * drafted node (and for a plain web capture, which names no one).
+ */
+export const nodeOrigin = (
+  db: DB,
+  node: { seedId: number | null },
+  origins: Map<number, SeedOrigin> = seedOrigins(db),
+): NodeOrigin | null => {
+  const o = node.seedId == null ? undefined : origins.get(node.seedId);
+  if (!o?.chartedBy) return null;
+  return { chartedBy: o.chartedBy, chartedAt: o.at, noticedBy: childName(db, o.forChildId) };
+};
+
+export type ChildFind = {
+  nodeId: number;
+  mapId: number;
+  title: string;
+  question: string;
+  mapTitle: string;
+  chartedBy: string | null;
+  chartedAt: Date;
+};
+
+/**
+ * "<child>'s finds" (PR-M3): every node placed from a seed charted for this
+ * child, across maps, oldest first. Over a year it becomes the list of
+ * questions the child asked, without forcing a branch into any one map.
+ */
+export const childFinds = (db: DB, childId: number): ChildFind[] => {
+  const origins = seedOrigins(db);
+  const rows = db
+    .select({ seed: atlasSeeds, node: atlasNodes, map: atlasMaps })
+    .from(atlasSeeds)
+    .innerJoin(atlasNodes, eq(atlasNodes.id, atlasSeeds.nodeId))
+    .innerJoin(atlasMaps, eq(atlasMaps.id, atlasNodes.mapId))
+    .where(eq(atlasSeeds.status, "attached"))
+    .all();
+  return rows
+    .flatMap(({ seed, node, map }) => {
+      const o = origins.get(seed.id);
+      if (o?.forChildId !== childId) return [];
+      return [
+        {
+          nodeId: node.id,
+          mapId: node.mapId,
+          title: node.title,
+          question: node.blurb,
+          mapTitle: map.title,
+          chartedBy: o.chartedBy,
+          chartedAt: o.at,
+        },
+      ];
+    })
+    .sort((a, b) => a.chartedAt.getTime() - b.chartedAt.getTime() || a.nodeId - b.nodeId);
 };
 
 /** Maps that have anchored seeds waiting (the nightly engine job places these). */
@@ -196,6 +284,8 @@ export const buildPlacementPrompt = (input: {
   seed: Pick<SeedRow, "text" | "kind" | "url">;
   /** Where the owner was reading when they wondered this (a discovery's anchor). */
   anchor?: { title: string; branchId: number; branchTitle: string } | null;
+  /** PR-M3: the child noticed this, at this age. */
+  forChild?: { name: string; ageText: string } | null;
 }): string => `You are placing one item the map's owner added to their personal curiosity atlas.
 
 THE MAP: ${input.mapTitle}${input.mapBlurb ? ` — ${input.mapBlurb}` : ""}
@@ -203,7 +293,7 @@ Its branches, as [id] title — question, with the nodes already under each:
 ${input.outline}
 
 THE ITEM (${input.seed.kind}): ${input.seed.text}
-${input.anchor ? `They wondered this while reading "${input.anchor.title}" in branch [${input.anchor.branchId}] ${input.anchor.branchTitle}. Prefer that branch when it fits; it is a side passage off where they were.\n` : ""}${input.seed.kind === "url" ? "It is a link; you cannot open it, so judge from the address and any words the owner wrote.\n" : ""}
+${input.forChild ? `This is something ${input.forChild.name} (${input.forChild.ageText}) noticed, charted by a parent. Treat it as a question asked at that age: prefer a node a parent can show or point at (an object, an animal, a place, something that happens) over an abstraction, and title it in plain words.\n` : ""}${input.anchor ? `They wondered this while reading "${input.anchor.title}" in branch [${input.anchor.branchId}] ${input.anchor.branchTitle}. Prefer that branch when it fits; it is a side passage off where they were.\n` : ""}${input.seed.kind === "url" ? "It is a link; you cannot open it, so judge from the address and any words the owner wrote.\n" : ""}
 Choose exactly one action:
 - "attach": it belongs under one branch above. Set parentId to that branch's id (a number from the list, never a new one), and write title (the node's name, 2-6 words, plain text), blurb (one line: the live question it answers) and kind (one of school, thinker, concept, text).
 - "new_map": it is a different field from this map. Set title to a name for a map that would hold it.
@@ -219,8 +309,8 @@ export type SeedDeps = {
 };
 
 export type PlaceResult = {
-  /** Seeds attached this run, with the node each created. */
-  attached: Array<{ seedId: number; nodeId: number }>;
+  /** Seeds attached this run, with the node each created; `forChild` marks a child's find (PR-M3). */
+  attached: Array<{ seedId: number; nodeId: number; forChild: boolean }>;
   newMap: number;
   dismissed: number;
   /** Left pending: an invalid placement or a failed call. */
@@ -239,6 +329,13 @@ const anchorFor = (nodes: readonly NodeRow[], nodeId: number | null) => {
   if (!node) return null;
   const branch = node.parentId === null ? node : nodes.find((n) => n.id === node.parentId);
   return branch ? { title: node.title, branchId: branch.id, branchTitle: branch.title } : null;
+};
+
+/** The child a seed was charted for, with their age today, for the placer. */
+const forChildOf = (db: DB, childId: number | null) => {
+  if (childId == null) return null;
+  const child = db.select().from(children).where(eq(children.id, childId)).get();
+  return child ? { name: child.name, ageText: formatAge(ageInMonths(child.dob)) } : null;
 };
 
 export const placePendingSeeds = async (
@@ -284,6 +381,7 @@ export const placePendingSeeds = async (
           outline: outlineFor(nodes),
           seed,
           anchor: anchorFor(nodes, origins.get(seed.id)?.fromNodeId ?? null),
+          forChild: forChildOf(db, origins.get(seed.id)?.forChildId ?? null),
         }),
         PlacementSchema,
         { model, label: `place seed #${seed.id}` },
@@ -411,7 +509,7 @@ export const placePendingSeeds = async (
       log(`seed #${seed.id}: already resolved by another run — skipped`);
       continue;
     }
-    result.attached.push({ seedId: seed.id, nodeId });
+    result.attached.push({ seedId: seed.id, nodeId, forChild: origins.get(seed.id)?.forChildId != null });
     log(
       `seed #${seed.id}: attached as node #${nodeId} "${title}"${url ? ` (${outcome.verified.length} verified, ${outcome.rejected.length} rejected link reading)` : ""}`,
     );

@@ -318,6 +318,30 @@ nothing" now holds for the read tools only.
 - **Not in M2:** a web surface for takeaways and eurekas, and "charted by"
   on the web node page (atlas-core owns it).
 
+## 4b. PR-M3 as built: the family loop (parent → toddler)
+
+Spec of record: `docs/atlas.md` "PR-M3". Two write tools join, for
+thirteen in all:
+
+- `atlas_save_for_child(node, note?, targetAgeYears?)` is idempotent: one
+  bookmark per node.
+- `atlas_make_story(node)` answers `writing`, `exists` (with the book's
+  link) or `not_saved`.
+
+Changes to existing tools:
+
+- `atlas_chart` takes `forChild` ("noticed by <child>", charted by the
+  parent).
+- `atlas_kid_corner` returns `tonight` and `finds`.
+- `atlas_read` shows `noticedBy` on a child's find.
+
+The same functions back the web: `saveForChild`, `requestStory` and
+`saveTakeaway` in `lib/atlas/actions.ts`.
+
+The agent path now spawns two jobs, the kid version and the book. Each is
+the action's own product and goes through the same function as the web.
+Nothing else is spawned, and no request calls an LLM.
+
 ## 5. Verification
 
 - **Unit:** `lib/atlas/agent/*.test.ts` on `makeDb` / `seedWorld` /
