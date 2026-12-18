@@ -3,18 +3,19 @@
   "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   Sprout STAGING web server for the Muse UI tester (docs/muse-tester.md).
-  Same checkout and .next build as com.sprout.web, its own port, DB, images
-  dir and hostname (sprout-staging.jetfoundry.io). Migrates its own DB on
-  every start, so a deploy that adds migrations only needs a restart.
+  Runs from its own checkout of main, ~/repos/sprout-staging, with its own
+  .next build, port, DB, images dir and hostname
+  (sprout-staging.jetfoundry.io). Prod's checkout (~/repos/sprout) can sit
+  on any branch without affecting staging. Migrates its own DB on every
+  start.
 
-  Before installing: replace CHANGE_ME_TESTER_EMAIL with the tester's email
-  (the one the sprout-staging Access policy allows), then
-    pnpm staging:fixture -- --tester-email <that email>
-    pnpm staging:reset
-  Install: cp to ~/Library/LaunchAgents/ then
+  Install steps: docs/muse-tester.md section 5. In short, in
+  ~/repos/sprout-staging: build the fixture (with --prod pointing at prod's
+  DB), reset, build, then replace CHANGE_ME_TESTER_EMAIL below, cp this
+  file to ~/Library/LaunchAgents/ and
     launchctl load -w ~/Library/LaunchAgents/com.sprout.web-staging.plist
-  Restart after a deploy:
-    launchctl kickstart -k gui/$(id -u)/com.sprout.web-staging
+  Update to the latest main: docs/muse-tester.md section 5, "Updating
+  staging".
 -->
 <plist version="1.0">
 <dict>
@@ -29,7 +30,7 @@
   </array>
 
   <key>WorkingDirectory</key>
-  <string>/Users/waylantrieu/repos/sprout</string>
+  <string>/Users/waylantrieu/repos/sprout-staging</string>
 
   <key>EnvironmentVariables</key>
   <dict>
@@ -46,12 +47,12 @@
     <string>off</string>
     <!-- Must stay in a directory named `staging`: reset refuses anything else. -->
     <key>DATABASE_URL</key>
-    <string>/Users/waylantrieu/repos/sprout/data/staging/sprout.db</string>
+    <string>/Users/waylantrieu/repos/sprout-staging/data/staging/sprout.db</string>
     <key>STAGING_FIXTURE_PATH</key>
-    <string>/Users/waylantrieu/repos/sprout/data/staging/fixture.db</string>
+    <string>/Users/waylantrieu/repos/sprout-staging/data/staging/fixture.db</string>
     <!-- Empty on purpose: no story art or uploads on staging. -->
     <key>IMAGES_DIR</key>
-    <string>/Users/waylantrieu/repos/sprout/data/staging/images</string>
+    <string>/Users/waylantrieu/repos/sprout-staging/data/staging/images</string>
     <key>OLLAMA_URL</key>
     <string>http://localhost:11434</string>
     <key>OLLAMA_MODEL</key>

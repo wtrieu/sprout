@@ -66,24 +66,27 @@ player on a separate DB.
 
 - **Process:** `com.sprout.web-staging` (new plist in `infra/launchd/`)
   runs `pnpm --filter web exec next start --port 3110 --hostname 127.0.0.1`
-  from the same checkout and `.next` build as prod. That means staging
-  always runs the deployed code (but see 4.7).
+  from its own checkout of `main`, `~/repos/sprout-staging`, with its own
+  `.next` build. Prod's checkout (`~/repos/sprout`) can sit on a feature
+  branch with uncommitted work, so staging can't share it: it follows
+  `main`, which is what PRs merge into. `pnpm staging:deploy` updates it.
 - **Env:**
   - `SPROUT_ENV=staging`
-  - `DATABASE_URL=…/data/staging/sprout.db`
-  - `IMAGES_DIR=…/data/staging/images`, left empty, so no story or upload
+  - `DATABASE_URL=~/repos/sprout-staging/data/staging/sprout.db`
+  - `IMAGES_DIR=~/repos/sprout-staging/data/staging/images`, left empty, so no story or upload
     images are served
   - `ALLOWED_EMAILS=<tester email>,waylantrieu@gmail.com`
   - `SPROUT_BASE_URL=https://sprout-staging.jetfoundry.io`
   - `DEV_BYPASS_AUTH=false`, `EMAIL_DRY_RUN=true` and an empty
     `RESEND_API_KEY`, pinned: `next start` also loads the checkout's
-    `apps/web/.env.local`, and only keys the plist sets win over it (see 8).
+    `apps/web/.env.local` if one is ever added, and only keys the plist
+    sets win over it (see 8).
     The code enforces both on `SPROUT_ENV=staging` too.
   - the same Ollama and PATH values as prod
 - **Port 3110**, not 3101: a stray `sprout-review` server already holds
   3101 (see 8).
 - **Migrates its own DB at every start** (`db:migrate` runs before
-  `next start`), so a deploy that adds migrations only needs a restart.
+  `next start`).
 - **Logs:** `/tmp/sprout-staging.log` and `/tmp/sprout-staging.err.log`.
 - **Visible marker:** a fixed "STAGING · test data · reset" tag in the
   bottom-left corner of every `(app)` page, so every screenshot says which
@@ -170,9 +173,10 @@ deterministic and leaves the last run's state for Waylan to inspect.
 2. **Tunnel ingress: nothing to do here.** The PR already adds the rule
    `sprout-staging.jetfoundry.io → http://localhost:3110` to
    `infra/cloudflared/config.yml`, before the 404 catch-all. The tunnel
-   reads that file from `~/repos/sprout`, so the rule takes effect only
-   once the merged code is in that checkout. Restart the tunnel then, as
-   the last install step in section 5, after the staging service is up.
+   (`com.sprout.cloudflared`) reads that file from prod's checkout,
+   `~/repos/sprout`, not the staging one, so the rule has to be in that
+   checkout. Restart the tunnel as the last install step in section 5,
+   after the staging service is up.
    The port is 3110, not 3101: 3101 is taken (see 4.1).
 3. **Login method:** in Zero Trust → Integrations → Identity providers,
    check that **One-time PIN** is listed. If it isn't, choose Add new
@@ -287,11 +291,11 @@ No severity labels: priority is the backlog loop's call at triage.
 
 ### 4.7 Later (not in the first build)
 
-- **Testing a PR before merge.** Serve staging from its own worktree
-  (`~/repos/sprout-staging`) with `pnpm staging:deploy <ref>`, which runs
-  fetch, checkout, install, build, migrate, reset and restart. That moves
-  Muse from testing what shipped to testing what is about to ship. It needs
-  a second `node_modules` and build, which is why it isn't in v1.
+- **Testing a PR before merge.** Staging now has its own checkout, so
+  `pnpm staging:deploy origin/<branch>` already serves a pushed branch.
+  What's missing is the habit and the guard rails: a PR with migrations
+  leaves them in the staging DB when you go back to `main` (delete
+  `data/staging/sprout.db` and reset to clear them).
 - **Headwear coverage** grows when the four approved headwear pieces are
   ported. Add them to the tester's seeded loot then.
 - **A GitHub machine user** for Muse, if the `muse` label and footer turn
@@ -306,37 +310,56 @@ No severity labels: priority is the backlog loop's call at triage.
   - `reset.ts`: the in-place reset
 - `scripts/staging.ts`, run as `pnpm staging:fixture` and
   `pnpm staging:reset`.
+- `scripts/staging-deploy.sh`, run as `pnpm staging:deploy`.
 - `POST /api/staging/reset` and the `/staging` page, both 404 off staging.
 - `components/StagingBanner.tsx`.
 - `infra/launchd/com.sprout.web-staging.plist`.
 - The `sprout-staging` ingress rule in `infra/cloudflared/config.yml`.
 
-**Install (Waylan, on the mini, after merging and deploying):**
+**Install (Waylan, on the mini):**
 1. Do the Cloudflare steps in 4.4: DNS route, Access app, and one-time PIN
    login.
-2. Build the fixture from prod. Prod is only read:
+2. Clone `main` into the staging checkout and install. Run every later
+   step from there:
    ```bash
-   pnpm staging:fixture -- --tester-email waylantrieu+muse@gmail.com
+   git clone https://github.com/wtrieu/sprout.git ~/repos/sprout-staging
+   ```
+   ```bash
+   cd ~/repos/sprout-staging && pnpm install --frozen-lockfile
+   ```
+3. Build the fixture from prod's DB. Prod is only read:
+   ```bash
+   pnpm staging:fixture -- --tester-email <tester email> --prod ~/repos/sprout/data/sprout.db
    ```
    If it stops with "scrub check failed", a prod email or child name is in
    copied content. The message names the table, column and row; fix or
    drop that row, or leave the table out of the allowlist.
-3. Create the staging DB:
+4. Create the staging DB:
    ```bash
    pnpm staging:reset
    ```
-4. Copy the plist to `~/Library/LaunchAgents/` and replace
+5. Build:
+   ```bash
+   pnpm staging:deploy
+   ```
+6. Copy the plist to `~/Library/LaunchAgents/` and replace
    `CHANGE_ME_TESTER_EMAIL` with the same email. Then load it:
    ```bash
    launchctl load -w ~/Library/LaunchAgents/com.sprout.web-staging.plist
    ```
-5. Restart `com.sprout.cloudflared` so it picks up the ingress rule.
+7. Make sure prod's checkout has the `sprout-staging` rule in
+   `~/repos/sprout/infra/cloudflared/config.yml` (it arrives with `main`;
+   while that checkout is on a branch without it, take just that file with
+   `git -C ~/repos/sprout checkout origin/main -- infra/cloudflared/config.yml`).
+   Then restart the tunnel. Prod drops for a few seconds:
+   ```bash
+   launchctl kickstart -k gui/$(id -u)/com.sprout.cloudflared
+   ```
 
-**After each deploy:**
-```bash
-launchctl kickstart -k gui/$(id -u)/com.sprout.web-staging
-```
-Rebuild the fixture (step 2) only when you want fresher maps.
+**Updating staging:** `pnpm staging:deploy` moves the staging checkout to
+the latest `main`, builds and restarts. It refuses if the checkout has
+local changes. Pass a ref (`origin/<branch>`) to serve a pushed branch.
+Rebuild the fixture (step 3) only when you want fresher maps.
 
 **Checks after setup:**
 1. `curl -H 'cf-access-authenticated-user-email: nobody@example.com' 127.0.0.1:3110/atlas`

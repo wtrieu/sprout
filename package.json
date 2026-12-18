@@ -11,7 +11,8 @@
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r lint",
     "staging:fixture": "pnpm --filter web staging:fixture",
-    "staging:reset": "pnpm --filter web staging:reset"
+    "staging:reset": "pnpm --filter web staging:reset",
+    "staging:deploy": "sh scripts/staging-deploy.sh"
   },
   "engines": {
     "node": ">=22.0.0"
