@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { spawn } from "node:child_process";
 import { z } from "zod";
+import { JOBS_DISABLED_MESSAGE, jobsDisabled } from "@/lib/staging/env";
 
 const BodySchema = z.object({
   /** Optional parent request ("a book about excavators"). */
@@ -16,6 +17,7 @@ const BodySchema = z.object({
  * request timeouts); the draft appears on the Stories page when it lands.
  */
 export const POST = async (req: NextRequest) => {
+  if (jobsDisabled()) return NextResponse.json({ error: JOBS_DISABLED_MESSAGE }, { status: 503 });
   const body = BodySchema.safeParse(await req.json().catch(() => ({})));
   if (!body.success) {
     return NextResponse.json(

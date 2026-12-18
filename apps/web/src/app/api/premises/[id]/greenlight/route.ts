@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { premises } from "@/db/schema";
+import { JOBS_DISABLED_MESSAGE, jobsDisabled } from "@/lib/staging/env";
 
 /**
  * Greenlight a premise: mark it and kick an immediate detached book-write
@@ -14,6 +15,7 @@ export const POST = async (
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) => {
+  if (jobsDisabled()) return NextResponse.json({ error: JOBS_DISABLED_MESSAGE }, { status: 503 });
   const { id } = await params;
   const premise = db.select().from(premises).where(eq(premises.id, Number(id))).get();
   if (!premise) return NextResponse.json({ error: "not found" }, { status: 404 });

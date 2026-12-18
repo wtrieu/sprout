@@ -19,7 +19,11 @@ const SERVICE_TOKEN_HEADER = "cf-access-client-id";
  * In dev (DEV_BYPASS_AUTH=true) returns the ALLOWED_EMAIL env value.
  */
 export const getAuthenticatedEmail = (req: NextRequest | Request): string | null => {
-  if (process.env.DEV_BYPASS_AUTH === "true") {
+  // Never on staging: it runs from the prod checkout, whose .env.local may
+  // turn the bypass on, and the tester must stay the tester
+  // (docs/muse-tester.md). Inlined (no lib/staging import): middleware runs
+  // on the edge runtime.
+  if (process.env.DEV_BYPASS_AUTH === "true" && process.env.SPROUT_ENV !== "staging") {
     return process.env.ALLOWED_EMAILS?.split(",")[0]?.trim() ?? "dev@local";
   }
 

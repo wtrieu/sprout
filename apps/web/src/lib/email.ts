@@ -8,7 +8,9 @@ export const sendEmail = async (input: {
   html: string;
 }): Promise<{ sent: boolean; id: string | null }> => {
   const apiKey = process.env.RESEND_API_KEY;
-  const dryRun = process.env.EMAIL_DRY_RUN === "true" || !apiKey;
+  // Staging never sends, whatever key .env.local carries (docs/muse-tester.md).
+  const dryRun =
+    process.env.EMAIL_DRY_RUN === "true" || !apiKey || process.env.SPROUT_ENV === "staging";
 
   if (dryRun) {
     console.log(`[email dry-run] subject: ${input.subject}\n${input.html.slice(0, 500)}…`);

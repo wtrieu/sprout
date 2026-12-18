@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { spawn } from "node:child_process";
 import { db } from "@/db/client";
 import { MAX_PENDING_PREMISES, pendingPremiseCount } from "@/lib/stories/premises";
+import { JOBS_DISABLED_MESSAGE, jobsDisabled } from "@/lib/staging/env";
 
 /**
  * "Generate now" — run the story engine on demand instead of waiting for the
@@ -14,6 +15,7 @@ import { MAX_PENDING_PREMISES, pendingPremiseCount } from "@/lib/stories/premise
  * stage A — surface that as a 409 so the button gives honest feedback.
  */
 export const POST = async () => {
+  if (jobsDisabled()) return NextResponse.json({ error: JOBS_DISABLED_MESSAGE }, { status: 503 });
   const pending = pendingPremiseCount(db);
   if (pending >= MAX_PENDING_PREMISES) {
     return NextResponse.json(

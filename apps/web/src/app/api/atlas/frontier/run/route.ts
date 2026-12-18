@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@/db/client";
 import { activeMapId, currentPick, weekStartOf } from "@/lib/atlas/frontier";
 import { spawnFrontierNote } from "@/lib/atlas/runner";
+import { JOBS_DISABLED_MESSAGE, jobsDisabled } from "@/lib/staging/env";
 
 const BodySchema = z.object({ force: z.boolean().optional() });
 
@@ -12,6 +13,7 @@ const BodySchema = z.object({ force: z.boolean().optional() });
  * already has its note is a no-op (the run itself would say so too).
  */
 export const POST = async (req: NextRequest) => {
+  if (jobsDisabled()) return NextResponse.json({ error: JOBS_DISABLED_MESSAGE }, { status: 503 });
   const body = BodySchema.safeParse(await req.json().catch(() => ({})));
   if (!body.success) {
     return NextResponse.json({ error: body.error.issues[0]?.message ?? "invalid" }, { status: 400 });

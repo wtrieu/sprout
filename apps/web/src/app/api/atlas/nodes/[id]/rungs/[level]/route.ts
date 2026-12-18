@@ -5,6 +5,7 @@ import { db } from "@/db/client";
 import { atlasNodes } from "@/db/schema";
 import { isRungLevel, markRungDrafting, rungFor } from "@/lib/atlas/rungs";
 import { RUNG_STALE_MS, isStale, spawnAtlasJob } from "@/lib/atlas/runner";
+import { JOBS_DISABLED_MESSAGE, jobsDisabled } from "@/lib/staging/env";
 
 const BodySchema = z.object({ force: z.boolean().optional() });
 
@@ -37,6 +38,7 @@ export const POST = async (
     );
   }
 
+  if (jobsDisabled()) return NextResponse.json({ error: JOBS_DISABLED_MESSAGE }, { status: 503 });
   const rung = markRungDrafting(db, node.id, level);
   spawnAtlasJob(["rung", "--node", String(node.id), "--level", level, ...(force ? ["--force"] : [])]);
   return NextResponse.json({ rung }, { status: 202 });

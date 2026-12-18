@@ -69,6 +69,9 @@ export const updatePlayer = (
 ): PlayerRow | null => {
   const existing = db.select().from(atlasPlayers).where(eq(atlasPlayers.id, playerId)).get();
   if (!existing) return null;
+  // A loadout-only PATCH (the Look panel) has nothing to set here, and an
+  // empty .set() throws "No values to set".
+  if (patch.name === undefined && patch.persona === undefined) return existing;
   const updated = db
     .update(atlasPlayers)
     .set({

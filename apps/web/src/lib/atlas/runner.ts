@@ -12,6 +12,7 @@ import { spawn } from "node:child_process";
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import type { DB } from "../../db/client";
 import { atlasBookmarks, atlasMaps, atlasRungs } from "../../db/schema";
+import { jobsDisabled } from "../staging/env";
 
 /** A map draft is ~10–15 sequential model calls. */
 export const MAP_STALE_MS = 20 * 60 * 1000;
@@ -31,6 +32,13 @@ export const isStale = (since: Date | null | undefined, ms: number, now = new Da
   !since || now.getTime() - since.getTime() > ms;
 
 export const spawnAtlasJob = (args: string[]): void => {
+  // Staging (SPROUT_SPAWN_JOBS=off): passive triggers such as the visit
+  // prefetch and kid versions skip quietly; the explicit "generate" routes
+  // answer 503 before they get here. A row left drafting is reaped as stale.
+  if (jobsDisabled()) {
+    console.log(`[staging] skipped job:atlas ${args.join(" ")}`);
+    return;
+  }
   const child = spawn("pnpm", ["run", "job:atlas", ...args], {
     cwd: process.cwd(), // apps/web in dev and under launchd (pnpm --filter)
     detached: true,
