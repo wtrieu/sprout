@@ -342,6 +342,18 @@ The agent path now spawns two jobs, the kid version and the book. Each is
 the action's own product and goes through the same function as the web.
 Nothing else is spawned, and no request calls an LLM.
 
+## 4c. PR-M4b as built: cases
+
+Two tools join the connector (15 in all). `atlas_case` (read) lists cases,
+or opens one: the artifact (thumb, caption, credit), the question, and the
+clues, an unread one as a rumor (its question, no title). `atlas_file_case`
+(write, stateless like the quiz) returns the filing question and choices,
+then grades a pick through the web's `fileCase`: a miss is "not quite", a
+hit returns the reveal and its `why`. Neither tool ever returns the answer
+index, and the reveal only after this player's correct filing. The server
+instructions say to present the artifact first and never solve the case.
+Code: `src/lib/atlas/agent/cases.ts`; the rules are in docs/atlas.md M4b.
+
 ## 5. Verification
 
 - **Unit:** `lib/atlas/agent/*.test.ts` on `makeDb` / `seedWorld` /

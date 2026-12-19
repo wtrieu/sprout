@@ -95,6 +95,8 @@ export type FrontierEmailInput = {
   links: FrontierEmailLinks;
   /** Event-derived: nodes the household has seen, out of the map's total. */
   progress: { visited: number; total: number };
+  /** M4b: an open case's question, teased in one line. */
+  caseTease?: { question: string; url: string } | null;
 };
 
 const button = (href: string, label: string, primary: boolean): string =>
@@ -131,6 +133,11 @@ export const renderFrontierEmail = (
       : ""
   }
   <p style="margin:24px 0 0">${button(links.open, "Open in Atlas", true)}${links.deeper ? button(links.deeper, "Go deeper", false) : ""}${button(links.save, `Save for ${input.childName ?? "the child"}`, false)}${button(links.skip, "Skip this branch", false)}</p>
+  ${
+    input.caseTease
+      ? `<p style="font-size:15px;margin:20px 0 0">🔎 A case is open: <a href="${esc(input.caseTease.url)}" style="color:#b45309;font-weight:600;text-decoration:none">${esc(input.caseTease.question)}</a></p>`
+      : ""
+  }
   <p style="color:#a3a3a3;font-size:12px;margin:20px 0 0">${progress.visited}/${progress.total} visited</p>
 </div>`;
 

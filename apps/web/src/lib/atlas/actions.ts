@@ -29,6 +29,7 @@ import {
   type BookmarkRow,
   type BookmarkView,
 } from "./kid";
+import { FILE_CASE_VERB, caseById, caseView, parseFiling, type CaseView } from "./cases";
 import { gradeQuiz, parseQuizJson, type GradeResult } from "./quiz";
 import { rungFor } from "./rungs";
 import { spawnExpressStory } from "./runner";
@@ -361,4 +362,43 @@ export const requestStory = (db: DB, input: StoryRequestInput): StoryRequestResu
     onEventsLogged(db, input.player.id);
   }
   return { status: "started", bookmark: viewOf(db, claimed.id) };
+};
+
+// --- cases (PR-M4b) ----------------------------------------------------------------
+
+export type FileCaseInput = {
+  caseId: number;
+  player: PlayerRow;
+  /** The index (0–3) of the chosen filing answer. */
+  choice: number;
+  via?: EventVia;
+  now?: Date;
+};
+
+export type FileCaseResult =
+  | { ok: false; error: "not_found" }
+  | { ok: true; correct: false; attempts: number }
+  | { ok: true; correct: true; attempts: number; case: CaseView };
+
+/**
+ * File a case. Every attempt is a `file_case` event; a wrong filing costs
+ * nothing and says only that it missed (no right answer, no hint at which
+ * clue was missed). A correct one returns the case with its solution. No XP.
+ */
+export const fileCase = (db: DB, input: FileCaseInput): FileCaseResult => {
+  const row = caseById(db, input.caseId);
+  const filing = row?.status === "ready" ? parseFiling(row.filingJson) : null;
+  if (!row || !filing) return { ok: false, error: "not_found" };
+  const correct = input.choice === filing.answer;
+  logEvent(db, {
+    playerId: input.player.id,
+    verb: FILE_CASE_VERB,
+    mapId: row.mapId,
+    data: tagged({ caseId: row.id, correct }, input.via),
+    at: input.now,
+  });
+  onEventsLogged(db, input.player.id);
+  const view = caseView(db, row, input.player.id);
+  if (!view) return { ok: false, error: "not_found" };
+  return correct ? { ok: true, correct: true, attempts: view.attempts, case: view } : { ok: true, correct: false, attempts: view.attempts };
 };

@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { atlasBookmarks, atlasMaps, atlasNodes, atlasRungLevels, atlasRungs } from "@/db/schema";
+import { atlasBookmarks, atlasImages, atlasMaps, atlasNodes, atlasRungLevels, atlasRungs } from "@/db/schema";
 import { getAuthenticatedEmail } from "@/lib/auth";
+import { readyCasesFor, solvedCaseIds } from "@/lib/atlas/cases";
 import { greetingsFor } from "@/lib/atlas/greetings";
 import { personaLine } from "@/lib/atlas/persona";
 import { playerForEmail } from "@/lib/atlas/players";
@@ -91,6 +92,17 @@ export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: 
       )
     : null;
 
+  // M4b: a case marker sits on its artifact's node.
+  const solved = player ? solvedCaseIds(db, player.id) : new Set<number>();
+  const caseMarkers = readyCasesFor(db, map.id).flatMap((c) => {
+    const nodeId = db
+      .select({ nodeId: atlasImages.nodeId })
+      .from(atlasImages)
+      .where(eq(atlasImages.id, c.imageId))
+      .get()?.nodeId;
+    return nodeId === undefined ? [] : [{ caseId: c.id, nodeId, filed: solved.has(c.id) }];
+  });
+
   // The raw greetings column stays server-side; the page gets today's line.
   const { greetings: _greetings, ...mapOut } = map;
   return NextResponse.json({
@@ -101,6 +113,7 @@ export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: 
     })),
     quizlessCount,
     bookmarkedNodeIds,
+    caseMarkers,
     player:
       player && game
         ? {

@@ -54,6 +54,9 @@ export const KNOWN_VERBS = [
   "eureka",
   // PR-M3: "Make it a story" on a saved node ({ bookmarkId, via? }). No XP.
   "request_story",
+  // PR-M4b: filing a case ({ caseId, correct, via? }). No XP: the node quiz
+  // stays the one route to mastery.
+  "file_case",
 ] as const;
 
 /**

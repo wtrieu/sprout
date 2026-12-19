@@ -852,6 +852,41 @@ export const atlasImages = sqliteTable(
   (t) => [index("atlas_images_node_status_idx").on(t.nodeId, t.status)],
 );
 
+// M4b: a case — one verified image (the artifact), one question about it,
+// 2–4 clue pages already on the map, and a filing (secret like quiz_json:
+// it carries the answer and never leaves the server). Household-shared like
+// maps; per-player progress derives from `file_case` events.
+export const atlasCaseStatuses = ["drafting", "ready", "failed"] as const;
+export type AtlasCaseStatus = (typeof atlasCaseStatuses)[number];
+
+export const atlasCases = sqliteTable(
+  "atlas_cases",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    mapId: integer("map_id")
+      .notNull()
+      .references(() => atlasMaps.id, { onDelete: "cascade" }),
+    imageId: integer("image_id")
+      .notNull()
+      .references(() => atlasImages.id, { onDelete: "cascade" }),
+    title: text("title"),
+    question: text("question"),
+    // JSON number[]: 2–4 node ids on this map.
+    clueNodeIds: text("clue_node_ids"),
+    // JSON { question, choices[4], answer, why }: secret, like quiz_json.
+    filingJson: text("filing_json"),
+    revealMd: text("reveal_md"),
+    status: text("status", { enum: atlasCaseStatuses }).notNull().default("drafting"),
+    error: text("error"),
+    model: text("model"),
+    createdAt: integer("created_at", { mode: "timestamp" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    readyAt: integer("ready_at", { mode: "timestamp" }),
+  },
+  (t) => [index("atlas_cases_map_status_idx").on(t.mapId, t.status), index("atlas_cases_image_idx").on(t.imageId)],
+);
+
 export const atlasFrontierReasons = ["child", "sibling", "next-branch", "fallback", "seed"] as const;
 export type AtlasFrontierReason = (typeof atlasFrontierReasons)[number];
 
