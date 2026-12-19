@@ -1572,6 +1572,28 @@ was handed.
 
 #### M4c — inhabitants (agent tools; atlas-core for one column)
 
+**As built (branch `claude/atlas-m4c`, stacked on M4b; owner decisions
+2026-12-18).**
+- **Draft-time tag:** the map children call and the seed placement call
+  each return `living` ("living" / "dead" / "unsure"); code keeps it only
+  for thinkers, and unsure or missing is null. No extra model call.
+  `job:atlas living (--map <id> | --all) [--force]` (`lib/atlas/living.ts`,
+  `models.onepager`) asks only untagged thinkers unless `--force`.
+- **Portrait:** the first verified image whose caption or file name reads
+  as a likeness (portrait, bust, statue, painting, photograph, engraving…);
+  otherwise none. A tomb or a title page is never offered as a face.
+- **Fog:** a fogged thinker may be met (asking by name is choosing the
+  detour). A meet is never a read; the agent logs `atlas_mark_read` only if
+  the player then reads the page.
+- **Dinner-party side-by-side:** any ready rung on either guest's map whose
+  `sidebyside` has one column header naming each guest (full title or last
+  word, whole words only), the guests' own pages first, at most two.
+- **Debate:** returned on every meet; `offerFirst` when `currentClass` is a
+  `*-skeptic` class.
+- **Files:** migration 0022, `lib/atlas/living.ts`, `lib/atlas/agent/meet.ts`,
+  `meet` in KNOWN_VERBS, the `dinner-party` base rule (sixteen in all), and
+  `atlas_meet` (write, idempotent) on the connector (16 tools).
+
 The agent is the GM, so **the server makes no LLM call**. Atlas hands the
 agent a grounded character sheet and the rules, and the agent plays the
 part.

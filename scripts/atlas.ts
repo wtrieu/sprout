@@ -10,6 +10,7 @@
  *   pnpm --filter web run job:atlas images (--map <id> | --all) [--force] [--shard k --shards n]
  *   pnpm --filter web run job:atlas prefetch --node <id>
  *   pnpm --filter web run job:atlas case --map <id> [--node <id>]
+ *   pnpm --filter web run job:atlas living (--map <id> | --all) [--force]
  *   pnpm --filter web run job:atlas engine [--player <id>] [--window-days <n>]
  *   pnpm --filter web run job:atlas note [--force]
  *   pnpm --filter web run job:atlas kid --bookmark <id> [--stamp <ms>]
@@ -27,6 +28,7 @@ import { runDraftMapJob } from "../apps/web/src/lib/atlas/draftMap";
 import { draftMapGreetings, mapsMissingGreetings } from "../apps/web/src/lib/atlas/greetings";
 import { activeMapId, runWeeklyFrontier } from "../apps/web/src/lib/atlas/frontier";
 import { generateKidVersion } from "../apps/web/src/lib/atlas/kid";
+import { classifyLiving } from "../apps/web/src/lib/atlas/living";
 import { draftCase } from "../apps/web/src/lib/atlas/cases";
 import { backfillImages, imageCoverage, maybeNotifyMapReady, preloadMap } from "../apps/web/src/lib/atlas/preload";
 import { prefetchFromNode } from "../apps/web/src/lib/atlas/prefetch";
@@ -77,6 +79,7 @@ const usage = (): never => {
       "  job:atlas images (--map <id> | --all) [--force] [--shard <k> --shards <n>]",
       "  job:atlas prefetch --node <id>",
       "  job:atlas case --map <id> [--node <id>]",
+      "  job:atlas living (--map <id> | --all) [--force]",
       "  job:atlas disciplines --map <id> [--force]",
       "  job:atlas engine [--player <id>] [--window-days <n>]",
       "  job:atlas note [--force]",
@@ -156,6 +159,30 @@ const main = async (): Promise<number> => {
       const res = draftCase(db, mapId, { nodeId });
       if (res.status === "no-artifact") return 2;
       return res.status === "ready" ? 0 : 2;
+    }
+    case "living": {
+      // M4c: tag each thinker living / dead / unsure (null), one call per map.
+      // Only untagged thinkers are asked unless --force.
+      const all = has("all");
+      const mapId = Number(flag("map"));
+      if (all === Number.isInteger(mapId)) usage();
+      const mapIds = all
+        ? db.select({ id: atlasMaps.id }).from(atlasMaps).where(eq(atlasMaps.status, "ready")).all().map((m) => m.id)
+        : [mapId];
+      console.log(`atlas living ${all ? "--all" : `#${mapId}`} starting ${startedAt}`);
+      let failed = 0;
+      for (const id of mapIds) {
+        try {
+          const res = classifyLiving(db, id, { force: has("force") });
+          console.log(
+            `map #${id}: asked ${res.asked} → ${res.dead} dead (can be met), ${res.living} living, ${res.unsure} unsure`,
+          );
+        } catch (err) {
+          failed += 1;
+          console.error(`map #${id}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      return failed > 0 ? 2 : 0;
     }
     case "prefetch": {
       // Likely-next prefetch: on a node visit, draft the missing eli10 +

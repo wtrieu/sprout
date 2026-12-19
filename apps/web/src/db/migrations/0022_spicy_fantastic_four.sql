@@ -1,0 +1,1 @@
+ALTER TABLE `atlas_nodes` ADD `living` integer;

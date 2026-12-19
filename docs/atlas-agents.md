@@ -354,6 +354,19 @@ index, and the reveal only after this player's correct filing. The server
 instructions say to present the artifact first and never solve the case.
 Code: `src/lib/atlas/agent/cases.ts`; the rules are in docs/atlas.md M4b.
 
+## 4d. PR-M4c as built: inhabitants
+
+`atlas_meet` joins the connector (16 tools). It is a write tool that makes
+no model call: Atlas returns the guest's sheet (name, the one-pager
+verbatim as the only biography, verified readings, a likeness if one is
+verified, this player's tier) and the rules, and the agent plays the part,
+hosted by the persona. With `with`, it is a dinner party: both sheets plus
+any stored side-by-side naming both. Only thinkers tagged `living = false`
+with a ready one-pager may be met; everything else returns why. `meet` is
+logged once per pair per day; a dinner party earns `dinner-party`. Debate
+mode comes back with every meet and is offered first to a Skeptic. Code:
+`src/lib/atlas/agent/meet.ts`; the rules are in docs/atlas.md M4c.
+
 ## 5. Verification
 
 - **Unit:** `lib/atlas/agent/*.test.ts` on `makeDb` / `seedWorld` /

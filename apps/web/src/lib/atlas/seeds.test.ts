@@ -173,6 +173,23 @@ describe("placePendingSeeds: attach", () => {
     expect(prompts[0]).toContain("The Selfish Gene");
   });
 
+  it("tags a placed thinker living or not (PR-M4c), and never a non-thinker", async () => {
+    const db = makeDb();
+    const m = seedMap(db);
+    addSeed(db, "Marcus Aurelius");
+    addSeed(db, "Ataraxia");
+    const { prompts, llm } = placer(
+      { action: "attach", parentId: m.b.id, title: "Marcus Aurelius", blurb: "Can an emperor be a Stoic?", kind: "thinker", living: "dead", reason: "r" },
+      { action: "attach", parentId: m.b.id, title: "Ataraxia", blurb: "Is calm the goal?", kind: "concept", living: "dead", reason: "r" },
+    );
+    const res = await placePendingSeeds(db, m.map.id, { llm, fetchImpl: noFetch, log: quiet });
+    const living = res.attached.map(
+      (a) => db.select().from(schema.atlasNodes).where(eq(schema.atlasNodes.id, a.nodeId)).get()!.living,
+    );
+    expect(living).toEqual([false, null]);
+    expect(prompts[0]).toContain('"living"');
+  });
+
   it("an invalid parentId leaves the seed pending and writes nothing", async () => {
     const db = makeDb();
     const m = seedMap(db);

@@ -57,6 +57,7 @@ export const KNOWN_VERBS = [
   // PR-M4b: filing a case ({ caseId, correct, via? }). No XP: the node quiz
   // stays the one route to mastery.
   "file_case",
+  "meet",
 ] as const;
 
 /**
