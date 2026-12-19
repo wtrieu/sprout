@@ -109,6 +109,14 @@ export const VisualsBackfillSchema = z.object({
   images: z.array(ImageProposalSchema).max(2).nullish(),
 });
 
+/**
+ * The images-only backfill call (M4a): exactly one proposal, since a node is
+ * only asked because it has no verified image yet.
+ */
+export const ImagesBackfillSchema = z.object({
+  images: z.array(ImageProposalSchema).min(1).max(1),
+});
+
 export const VISUAL_CAPS: Record<AtlasRungLevel, { visuals: number; images: number }> = {
   eli10: { visuals: 0, images: 0 },
   onepager: { visuals: 1, images: 1 },
@@ -324,3 +332,20 @@ Instead of markers, give every visual and image an "after_heading": the exact te
 
 Return JSON only: { "visuals": [ ... ], "images": [ ... ] }`;
 };
+
+/**
+ * The images-only backfill call (M4a), for a ready one-pager that has no
+ * verified image. Same image rules as the page drafts; the page is the source.
+ */
+export const buildImagesPrompt = (input: { context: string; bodyMd: string }): string =>
+  `You wrote the page below for a personal atlas of ideas kept by one curious adult. It has no picture yet. Find it one.
+
+${input.context}
+
+THE PAGE (every "###" heading is an anchor you can place the image under):
+${input.bodyMd}
+
+Propose exactly one real image: a photograph, painting, manuscript, map or artifact that genuinely belongs on this page and very likely exists on Wikipedia or Wikimedia Commons. Never a diagram-as-image, never generated art. Name a famous, well-photographed subject: the image is machine-verified against Wikimedia Commons and silently dropped when nothing trustworthy matches.
+The image is { "slug": lowercase [a-z0-9-], "query": the exact subject as Wikimedia Commons search terms, "caption": what it is and why it is on this page, "why": string | null, "after_heading": the exact text of the "###" heading it belongs under, or null for the end of the page }. Do not rewrite the page.
+
+Return JSON only: { "images": [ { ... } ] }`;
